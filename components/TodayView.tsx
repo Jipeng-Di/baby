@@ -1,7 +1,7 @@
 'use client';
-import {useEffect, useLayoutEffect, useRef, useState} from 'react';
+import {type ReactNode, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
-import {ChevronDown, ChevronRight, Milk, Moon, Plus, Sunrise, X} from 'lucide-react';
+import {ChevronRight, Milk, Moon, Plus, Sunrise, X} from 'lucide-react';
 import {EmptyState} from './ui';
 import {tap} from '@/lib/native';
 import {locale} from '@/lib/i18n';
@@ -25,11 +25,13 @@ import {
   eventDetail,
   eventKinds,
   eventLabel,
+  eventTime,
+  onDay,
   openSleep,
   shortDuration,
   summarize,
 } from '@/lib/events';
-import {DiaperIcon, EventBadge} from './event-ui';
+import {DiaperIcon} from './event-ui';
 import {tr} from '@/lib/i18n';
 import {quickAmountsFor} from '@/lib/quick-amounts';
 import {feedingAmount, minutesLabel, useUnit, volumeLabel, volumeNumber} from '@/lib/units';
@@ -95,8 +97,7 @@ function once(save: () => void) {
 }
 /** Height kept free above the tab bar for the Log button. */
 const LOG_BAR = 64;
-/** The fewest of today's records a card shows before "Show all"; taller screens show more. */
-const PREVIEW_ROWS = 2;
+type DetailKind = 'feed' | 'diaper' | 'sleep';
 
 /**
  * Elapsed time for a tile: big numbers with small units ("3h 8m"), so it fits a narrow tile in
@@ -104,7 +105,7 @@ const PREVIEW_ROWS = 2;
  */
 function Elapsed({minutes, ago = false}: {minutes: number; ago?: boolean}) {
   const m = Math.max(0, Math.floor(minutes));
-  if (m < 1) return <span className="text-[15px] leading-[1.5]">{tr('刚刚', 'Just now')}</span>;
+  if (m < 1) return <span className="text-[22px]">{tr('刚刚', 'Just now')}</span>;
   const h = Math.floor(m / 60);
   const parts: [number, string][] =
     h >= 24
@@ -157,10 +158,9 @@ export default function TodayView({
   const showSleep = !!events && moduleOn(prefs.sleep, now);
   // The "more" row offers whatever has no tile of its own.
   const moreKinds = eventKinds.filter(k => !(k === 'diaper' && showDiaper) && !(k === 'sleep' && showSleep));
-  const [expanded, setExpanded] = useState<string[]>([]);
+  // Today's records of one kind, opened by tapping the top of a card.
+  const [detail, setDetail] = useState<{baby: string; kind: DetailKind} | null>(null);
   const [active, setActive] = useState(0);
-  // Height a card has to fill, used to decide how many of today's records fit without scrolling.
-  const [room, setRoom] = useState(0);
   // The "Log" sheet: which baby it is for, or null when closed.
   const [logFor, setLogFor] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -238,18 +238,16 @@ export default function TodayView({
       const tabBar = document.querySelector<HTMLElement>('[data-tab-bar]');
       document.documentElement.style.setProperty('--tab-bar', `${tabBar?.offsetHeight ?? 0}px`);
     };
-    const remeasure = () => {
-      measure();
-      setRoom(available());
-    };
     measure();
-    // The observer also reports once right after observe(), which sets the first value.
-    const observer = new ResizeObserver(remeasure);
+    // The tab bar is watched too: its height changes once the safe-area inset is known.
+    const observer = new ResizeObserver(measure);
     if (el.parentElement) observer.observe(el.parentElement);
-    window.addEventListener('resize', remeasure);
+    const tabBar = document.querySelector<HTMLElement>('[data-tab-bar]');
+    if (tabBar) observer.observe(tabBar);
+    window.addEventListener('resize', measure);
     return () => {
       observer.disconnect();
-      window.removeEventListener('resize', remeasure);
+      window.removeEventListener('resize', measure);
     };
   }, [multi]);
   // Reopen on the baby the user last looked at.
@@ -268,337 +266,380 @@ export default function TodayView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [multi, babies]);
 
-  function renderCard(baby: Baby, i: number) {
-    const items = todayFeedings.filter(f => f.baby_id === baby.id);
+  /** Everything the cards and the detail sheet need to know about one baby's day. */
+  function dayOf(baby: Baby) {
+    const feeds = todayFeedings.filter(f => f.baby_id === baby.id);
     const last = lastByBaby.get(baby.id);
-    const gap = gapSince(last, now);
-    const total = items.reduce((sum, f) => sum + (f.amount_ml ?? 0), 0);
-    const minutes = items.reduce((sum, f) => sum + (f.amount_ml === null ? (f.duration_min ?? 0) : 0), 0);
-    const isExpanded = expanded.includes(baby.id);
     const care = (events ?? []).filter(e => e.baby_id === baby.id);
-    const careToday = care.filter(e => {
-      const t = new Date(e.started_at).getTime();
-      return t >= start.getTime() && t < end.getTime();
-    });
-    const asleep = showSleep ? openSleep(care, baby.id) : undefined;
-    const lastSleep = care.find(e => e.kind === 'sleep' && e.ended_at);
-    const careSummary = summarize(care, start.getTime(), end.getTime(), now);
-    const lastDiaper = care.find(e => e.kind === 'diaper');
-    // Today's feeds and care records in one list, newest first.
-    const todayRows = [
-      ...items.map(f => ({at: f.fed_at, feed: f, event: null})),
-      ...careToday.map(e => ({at: e.started_at, feed: null, event: e})),
-    ].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
+    const today = care.filter(e => onDay(e, start.getTime(), end.getTime(), now));
+    return {
+      feeds,
+      last,
+      gap: gapSince(last, now),
+      total: feeds.reduce((sum, f) => sum + (f.amount_ml ?? 0), 0),
+      nursing: feeds.reduce((sum, f) => sum + (f.amount_ml === null ? (f.duration_min ?? 0) : 0), 0),
+      asleep: showSleep ? openSleep(care, baby.id) : undefined,
+      lastSleep: care.find(e => e.kind === 'sleep' && e.ended_at),
+      lastDiaper: care.find(e => e.kind === 'diaper'),
+      diapers: today.filter(e => e.kind === 'diaper'),
+      sleeps: today.filter(e => e.kind === 'sleep'),
+      summary: summarize(care, start.getTime(), end.getTime(), now),
+    };
+  }
+  /** Today's numbers for one kind of record, e.g. "695 ml · 4×". */
+  function todayText(day: ReturnType<typeof dayOf>, kind: DetailKind) {
+    if (kind === 'feed')
+      return [
+        day.total > 0 ? volumeLabel(day.total) : '',
+        day.nursing > 0 ? minutesLabel(day.nursing) : '',
+        day.feeds.length ? tr(`${day.feeds.length} 次`, `${day.feeds.length}×`) : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
+    if (kind === 'diaper')
+      return day.summary.diapers ? tr(`${day.summary.diapers} 次`, `${day.summary.diapers}×`) : '';
+    return day.summary.sleepMinutes >= 1 ? shortDuration(day.summary.sleepMinutes) : '';
+  }
+
+  // Three cards per baby, one for each thing the family tracks. The top of a card opens today's
+  // records of that kind; the buttons under it log a new one.
+  function renderCard(baby: Baby) {
+    const day = dayOf(baby);
+    const {last, gap, asleep, lastSleep, lastDiaper} = day;
     const quickAmounts = quickAmountsFor(feedings, baby.id, 3);
-    const warm = i % 2 === 1;
     const since = (iso: string) => (now - new Date(iso).getTime()) / 60000;
     const alert = prefs.gapAlert && !!gap?.long;
-    const rowBox = 'rounded-[20px] border p-2.5';
-    const rowHead = 'flex min-h-8 w-full min-w-0 items-center gap-2 rounded-xl px-1 text-left';
-    const rowLabel = 'flex shrink-0 items-center gap-1.5 text-[13px] font-semibold text-(--muted)';
-    const rowValue =
-      'flex shrink-0 items-baseline whitespace-nowrap text-[19px] leading-tight font-bold tracking-tight';
-    const rowSub = 'ml-auto min-w-0 truncate text-xs text-(--muted)';
-    const rowButton =
-      'min-h-11 rounded-2xl border bg-(--surface)/75 px-1 text-sm font-semibold transition active:scale-[.97]';
-    // Show as many of today's records as the card has room for: the rows above and the summary take
-    // about this much height, and a record is 48px.
-    const fixedHeight =
-      28 + 104 + (showDiaper ? 112 : 0) + (showSleep ? 74 : 0) + 20 + (prefs.stats ? 56 : 36) + 46;
-    const previewRows = Math.min(10, Math.max(PREVIEW_ROWS, Math.floor((room - fixedHeight) / 48)));
-    // What the one-line summary says; with stats hidden it is only a way into today's list.
-    const summaryParts = prefs.stats
-      ? [
-          total > 0 ? volumeLabel(total) : '',
-          minutes > 0 ? tr(`亲喂 ${minutesLabel(minutes)}`, `nursing ${minutesLabel(minutes)}`) : '',
-          items.length ? tr(`${items.length} 次`, `${items.length} feeds`) : '',
-          showDiaper && careSummary.diapers
-            ? tr(`尿布 ${careSummary.diapers}`, `${careSummary.diapers} diapers`)
-            : '',
-          showSleep && careSummary.sleepMinutes >= 1
-            ? tr(
-                `睡 ${shortDuration(careSummary.sleepMinutes)}`,
-                `slept ${shortDuration(careSummary.sleepMinutes)}`,
-              )
-            : '',
-        ].filter(Boolean)
-      : [];
+    const card =
+      'flex max-h-[210px] flex-1 flex-col justify-center rounded-[26px] border p-3.5 shadow-[0_8px_24px_rgba(35,67,54,.06)]';
+    const badge = 'flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl';
+    const title = 'text-[15px] font-semibold text-(--ink)';
+    const value = 'flex items-baseline whitespace-nowrap text-[26px] leading-none font-bold tracking-tight';
+    const sub = 'min-w-0 truncate text-[13px] text-(--muted)';
+    const quick =
+      'min-h-12 rounded-2xl border bg-(--surface) px-1 text-[15px] font-semibold transition active:scale-[.97]';
+    /** The tappable top of a card: icon, name, today's numbers, then the "last time" line. */
+    const head = (kind: DetailKind, icon: ReactNode, name: string, label: string, line: ReactNode) => {
+      const stat = prefs.stats ? todayText(day, kind) : '';
+      return (
+        <button
+          type="button"
+          className="w-full rounded-2xl text-left transition active:opacity-70"
+          aria-label={label}
+          onClick={() => setDetail({baby: baby.id, kind})}
+        >
+          <span className="flex items-center gap-2.5">
+            {icon}
+            <span className={title}>{name}</span>
+            <span className="ml-auto flex min-w-0 items-center gap-1 text-[13px] text-(--muted)">
+              {stat && (
+                <span className="truncate">
+                  {tr('今日 ', 'Today ')}
+                  <b className="font-semibold text-(--ink-2)">{stat}</b>
+                </span>
+              )}
+              <ChevronRight size={16} className="shrink-0 text-(--faint)" />
+            </span>
+          </span>
+          <span className="mt-2.5 flex items-baseline gap-2 px-0.5">{line}</span>
+        </button>
+      );
+    };
+    const nothing = <span className="text-[15px] text-(--soft)">{tr('还没有记录', 'Nothing yet')}</span>;
     return (
-      <section
-        className={`ui-card p-3.5! relative flex flex-1 flex-col overflow-hidden bg-gradient-to-br from-(--surface) ${warm ? 'to-(--warm-pale)' : 'to-(--surface-2)'}`}
-      >
-        <span className={`absolute inset-x-0 top-0 h-1 ${warm ? 'bg-[#e6aa75]' : 'bg-[#5ca789]'}`} />
-        {/* One row per thing the family tracks: when it last happened, and buttons that log it. */}
-        <div className="flex flex-col gap-2">
+      <>
+        <section
+          className={`${card} ${alert ? 'border-(--alert)/35 bg-(--alert-pale)' : 'border-(--line-strong) bg-(--brand-pale)'}`}
+        >
+          {head(
+            'feed',
+            <span className={`${badge} bg-(--surface) text-(--brand)`}>
+              <Milk size={19} />
+            </span>,
+            tr('喂奶', 'Feed'),
+            gap && last
+              ? tr(
+                  `喂奶：${agoText(now - new Date(last.fed_at).getTime())}，${feedingAmount(last)}。点按查看今天的喂奶记录`,
+                  `Feed: ${agoText(now - new Date(last.fed_at).getTime())}, ${feedingAmount(last)}. Tap for today's feeds`,
+                )
+              : tr('喂奶：还没有记录。点按查看今天的喂奶记录', "Feed: nothing yet. Tap for today's feeds"),
+            gap && last ? (
+              <>
+                <span className={`${value} ${alert ? 'text-(--alert)' : 'text-(--ink)'}`}>
+                  <Elapsed minutes={gap.minutes} ago />
+                </span>
+                <span className={sub}>
+                  {last.amount_ml === null && !last.duration_min
+                    ? tr('奶量待补充', 'amount pending')
+                    : feedingAmount(last)}{' '}
+                  · {recorderName(last.created_by)}
+                </span>
+              </>
+            ) : (
+              nothing
+            ),
+          )}
           <div
-            className={`${rowBox} ${alert ? 'border-(--alert)/35 bg-(--alert-pale)' : warm ? 'border-(--warm-line) bg-(--warm-pale)' : 'border-(--line-strong) bg-(--brand-pale)'}`}
+            className="mt-3 grid grid-cols-4 gap-2"
+            role="group"
+            aria-label={tr(`快捷记录喂奶 · ${unit}`, `Quick feed · ${unit}`)}
           >
+            {quickAmounts.map(amount => (
+              <button
+                key={amount}
+                className={`${quick} border-(--line-strong) text-(--brand) active:bg-(--brand-pale)`}
+                aria-label={tr(`记录 ${volumeLabel(amount)}`, `Log ${volumeLabel(amount)}`)}
+                onClick={() => {
+                  void tap();
+                  onStartFeed(baby, amount);
+                }}
+              >
+                +{volumeNumber(amount)}
+              </button>
+            ))}
             <button
               type="button"
-              className={rowHead}
-              aria-label={
-                gap && last
-                  ? tr(
-                      `喂奶：${agoText(now - new Date(last.fed_at).getTime())}，${feedingAmount(last)}。点按记录喂奶`,
-                      `Feed: ${agoText(now - new Date(last.fed_at).getTime())}, ${feedingAmount(last)}. Tap to log a feed`,
-                    )
-                  : tr('喂奶：还没有记录。点按记录喂奶', 'Feed: nothing yet. Tap to log a feed')
-              }
+              className={`${quick} border-(--line-strong) text-(--brand) active:bg-(--brand-pale)`}
+              aria-label={tr('输入奶量或亲喂时长', 'Enter amount or nursing time')}
               onClick={() => onStartFeed(baby, 0)}
             >
-              <span className={rowLabel}>
-                <Milk size={15} className="shrink-0 text-(--brand)" />
-                {tr('喂奶', 'Feed')}
-              </span>
-              {gap && last ? (
+              {tr('其他', 'Other')}
+            </button>
+          </div>
+        </section>
+        {showDiaper && (
+          <section className={`${card} border-(--warm-line) bg-(--warm-pale)`}>
+            {head(
+              'diaper',
+              <span className={`${badge} bg-(--surface) text-(--warm)`}>
+                <DiaperIcon size={19} />
+              </span>,
+              tr('尿布', 'Diaper'),
+              lastDiaper
+                ? tr(
+                    `尿布：${agoText(now - new Date(lastDiaper.started_at).getTime())}，${eventDetail(lastDiaper, now)}。点按查看今天的尿布记录`,
+                    `Diaper: ${agoText(now - new Date(lastDiaper.started_at).getTime())}, ${eventDetail(lastDiaper, now)}. Tap for today's diapers`,
+                  )
+                : tr(
+                    '尿布：还没有记录。点按查看今天的尿布记录',
+                    "Diaper: nothing yet. Tap for today's diapers",
+                  ),
+              lastDiaper ? (
                 <>
-                  <span className={`${rowValue} ${alert ? 'text-(--alert)' : 'text-(--ink)'}`}>
-                    <Elapsed minutes={gap.minutes} ago />
+                  <span className={`${value} text-(--ink)`}>
+                    <Elapsed minutes={since(lastDiaper.started_at)} ago />
                   </span>
-                  <span className={rowSub}>
-                    {last.amount_ml === null && !last.duration_min
-                      ? tr('奶量待补充', 'amount pending')
-                      : feedingAmount(last)}{' '}
-                    · {recorderName(last.created_by)}
+                  <span className={sub}>
+                    {eventDetail(lastDiaper, now)} · {recorderName(lastDiaper.created_by)}
                   </span>
                 </>
               ) : (
-                <span className={rowSub}>{tr('还没有记录', 'Nothing yet')}</span>
-              )}
-            </button>
+                nothing
+              ),
+            )}
             <div
-              className="mt-2 grid grid-cols-4 gap-2"
+              className="mt-3 grid grid-cols-4 gap-2"
               role="group"
-              aria-label={tr(`快捷记录喂奶 · ${unit}`, `Quick feed · ${unit}`)}
+              aria-label={tr('快捷记录尿布', 'Quick diaper')}
             >
-              {quickAmounts.map(amount => (
+              {diaperTypes.map(type => (
                 <button
-                  key={amount}
-                  className={`${rowButton} border-(--line-strong) text-(--brand) active:bg-(--brand-pale)`}
-                  aria-label={tr(`记录 ${volumeLabel(amount)}`, `Log ${volumeLabel(amount)}`)}
-                  onClick={() => {
-                    void tap();
-                    onStartFeed(baby, amount);
-                  }}
+                  key={type}
+                  type="button"
+                  className={`${quick} border-(--warm-line) text-(--warm-ink) active:bg-(--warm-pale)`}
+                  aria-label={tr(`记录尿布：${diaperLabel[type]()}`, `Log diaper: ${diaperLabel[type]()}`)}
+                  onClick={() => once(() => onLogDiaper(baby, type))}
                 >
-                  +{volumeNumber(amount)}
+                  {type === 'both' ? tr('都有', 'Both') : diaperLabel[type]()}
                 </button>
               ))}
-              <button
-                type="button"
-                className={`${rowButton} flex items-center justify-center gap-1 border-(--line-strong) text-(--brand) active:bg-(--brand-pale)`}
-                aria-label={tr('输入奶量或亲喂时长', 'Enter amount or nursing time')}
-                onClick={() => onStartFeed(baby, 0)}
-              >
-                {tr('其他', 'Other')}
-              </button>
             </div>
-          </div>
-          {showDiaper && (
-            <div className={`${rowBox} border-(--line) bg-(--surface)/70`}>
-              <button
-                type="button"
-                className={rowHead}
-                aria-label={
-                  lastDiaper
-                    ? tr(
-                        `尿布：${agoText(now - new Date(lastDiaper.started_at).getTime())}，${eventDetail(lastDiaper, now)}。点按选择时间或加备注`,
-                        `Diaper: ${agoText(now - new Date(lastDiaper.started_at).getTime())}, ${eventDetail(lastDiaper, now)}. Tap to set a time or add a note`,
-                      )
-                    : tr('尿布：还没有记录。点按记录尿布', 'Diaper: nothing yet. Tap to log a diaper')
-                }
-                onClick={() => onQuickDiaper(baby)}
-              >
-                <span className={rowLabel}>
-                  <DiaperIcon size={15} className="shrink-0 text-(--warm)" />
-                  {tr('尿布', 'Diaper')}
-                </span>
-                {lastDiaper ? (
-                  <>
-                    <span className={`${rowValue} text-(--ink)`}>
-                      <Elapsed minutes={since(lastDiaper.started_at)} ago />
-                    </span>
-                    <span className={rowSub}>
-                      {eventDetail(lastDiaper, now)} · {recorderName(lastDiaper.created_by)}
-                    </span>
-                  </>
-                ) : (
-                  <span className={rowSub}>{tr('还没有记录', 'Nothing yet')}</span>
-                )}
-              </button>
-              <div
-                className="mt-2 grid grid-cols-4 gap-2"
-                role="group"
-                aria-label={tr('快捷记录尿布', 'Quick diaper')}
-              >
-                {diaperTypes.map(type => (
-                  <button
-                    key={type}
-                    type="button"
-                    className={`${rowButton} border-(--warm-line) text-(--warm-ink) active:bg-(--warm-pale)`}
-                    aria-label={tr(`记录尿布：${diaperLabel[type]()}`, `Log diaper: ${diaperLabel[type]()}`)}
-                    onClick={() => once(() => onLogDiaper(baby, type))}
-                  >
-                    {type === 'both' ? tr('都有', 'Both') : diaperLabel[type]()}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-          {showSleep && (
-            <div
-              className={`${rowBox} flex items-center gap-2 ${asleep ? 'border-(--plum)/30 bg-(--plum-pale)' : 'border-(--line) bg-(--surface)/70'}`}
-            >
-              <button
-                type="button"
-                className={`${rowHead} min-h-11 flex-1 overflow-hidden`}
-                aria-label={
-                  asleep
-                    ? tr(
-                        `睡眠：已睡 ${durationText(since(asleep.started_at))}。点按修改`,
-                        `Sleep: asleep for ${durationText(since(asleep.started_at))}. Tap to edit`,
-                      )
-                    : lastSleep?.ended_at
-                      ? tr(
-                          `睡眠：已醒 ${durationText(since(lastSleep.ended_at))}。点按补记一段睡眠`,
-                          `Sleep: awake for ${durationText(since(lastSleep.ended_at))}. Tap to add a past sleep`,
-                        )
-                      : tr('睡眠：还没有记录。点按记录睡眠', 'Sleep: nothing yet. Tap to log sleep')
-                }
-                onClick={() => (asleep ? onEditEvent(asleep) : onStartEvent(baby, 'sleep', ['sleep']))}
-              >
-                <span className={`${rowLabel} ${asleep ? 'text-(--plum)!' : ''}`}>
-                  <Moon size={15} className="shrink-0 text-(--plum)" />
-                  {asleep
-                    ? tr('睡着了', 'Asleep')
-                    : lastSleep?.ended_at
-                      ? tr('醒着', 'Awake')
-                      : tr('睡眠', 'Sleep')}
-                </span>
-                {asleep ? (
-                  <span className={`${rowValue} text-(--plum)`}>
+          </section>
+        )}
+        {showSleep && (
+          <section className={`${card} border-(--plum)/25 bg-(--plum-pale)`}>
+            {head(
+              'sleep',
+              <span className={`${badge} bg-(--surface) text-(--plum)`}>
+                <Moon size={19} />
+              </span>,
+              tr('睡眠', 'Sleep'),
+              asleep
+                ? tr(
+                    `睡眠：已睡 ${durationText(since(asleep.started_at))}。点按查看今天的睡眠记录`,
+                    `Sleep: asleep for ${durationText(since(asleep.started_at))}. Tap for today's sleep`,
+                  )
+                : lastSleep?.ended_at
+                  ? tr(
+                      `睡眠：已醒 ${durationText(since(lastSleep.ended_at))}。点按查看今天的睡眠记录`,
+                      `Sleep: awake for ${durationText(since(lastSleep.ended_at))}. Tap for today's sleep`,
+                    )
+                  : tr(
+                      '睡眠：还没有记录。点按查看今天的睡眠记录',
+                      "Sleep: nothing yet. Tap for today's sleep",
+                    ),
+              asleep ? (
+                <>
+                  <span className={`${value} text-(--plum)`}>
                     <Elapsed minutes={since(asleep.started_at)} />
                   </span>
-                ) : lastSleep?.ended_at ? (
-                  <span className={`${rowValue} text-(--ink)`}>
+                  <span className={`${sub} font-semibold text-(--plum)!`}>{tr('睡着了', 'asleep')}</span>
+                </>
+              ) : lastSleep?.ended_at ? (
+                <>
+                  <span className={`${value} text-(--ink)`}>
                     <Elapsed minutes={since(lastSleep.ended_at)} />
                   </span>
-                ) : (
-                  <span className={rowSub}>{tr('还没有记录', 'Nothing yet')}</span>
-                )}
-              </button>
-              {asleep ? (
-                <button
-                  type="button"
-                  className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-2xl bg-(--plum) px-4 text-sm font-semibold text-white transition active:scale-[.97]"
-                  aria-label={tr('记录醒了', 'Log wake-up')}
-                  onClick={() => once(() => onWakeUp(asleep))}
-                >
-                  <Sunrise size={15} className="shrink-0" />
-                  {tr('醒了', 'Wake')}
-                </button>
+                  <span className={sub}>{tr('醒着', 'awake')}</span>
+                </>
               ) : (
+                nothing
+              ),
+            )}
+            {asleep ? (
+              <button
+                type="button"
+                className="mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-(--plum) text-[15px] font-semibold text-white transition active:scale-[.98]"
+                aria-label={tr('记录醒了', 'Log wake-up')}
+                onClick={() => once(() => onWakeUp(asleep))}
+              >
+                <Sunrise size={17} className="shrink-0" />
+                {tr('醒了', 'Woke up')}
+              </button>
+            ) : (
+              <div className="mt-3 grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-2xl border border-(--plum)/35 bg-(--surface)/75 px-3.5 text-sm font-semibold text-(--plum) transition active:scale-[.97] active:bg-(--plum-pale)"
+                  className={`${quick} flex items-center justify-center gap-1.5 border-(--plum)/30 text-(--plum) active:bg-(--plum-pale)`}
                   aria-label={tr('现在开始睡', 'Start sleep now')}
                   onClick={() => once(() => onStartSleep(baby))}
                 >
-                  <Moon size={15} className="shrink-0" />
-                  {tr('开始睡', 'Start')}
+                  <Moon size={16} className="shrink-0" />
+                  {tr('开始睡', 'Start sleep')}
                 </button>
-              )}
-            </div>
-          )}
-        </div>
-        {/* Today's records fill the middle of the card: the latest few, or all of them when opened. */}
-        {todayRows.length === 0 ? (
-          <div className="mt-2.5 flex flex-1 flex-col items-center justify-center gap-1 border-t border-(--line) px-4 py-6 text-center">
-            <p className="text-sm font-semibold text-(--ink-2)">
-              {tr('今天还没有记录', 'Nothing logged yet today')}
-            </p>
-            <p className="text-xs text-(--muted)">
-              {tr('点上面的格子或奶量开始记录', 'Tap a tile or an amount above to start')}
-            </p>
-          </div>
-        ) : (
-          <div className="mt-2.5 flex flex-1 flex-col border-t border-(--line) pt-1">
-            <button
-              type="button"
-              aria-expanded={isExpanded}
-              aria-controls={`today-feedings-${baby.id}`}
-              className="flex min-h-9 w-full items-center justify-between gap-2 rounded-xl px-1 py-1.5 text-left text-[13px] leading-snug transition active:bg-(--surface)/70"
-              onClick={() =>
-                setExpanded(list =>
-                  list.includes(baby.id) ? list.filter(id => id !== baby.id) : [...list, baby.id],
-                )
-              }
-            >
-              <span className="min-w-0">
-                <span className="font-semibold text-(--brand)">{tr('今日', 'Today')}</span>
-                <span className="text-(--ink-2)">
-                  {summaryParts.length
-                    ? ` · ${summaryParts.join(' · ')}`
-                    : tr(` · ${todayRows.length} 条记录`, ` · ${todayRows.length} records`)}
-                </span>
-              </span>
-              {todayRows.length > previewRows && (
-                <ChevronDown
-                  size={16}
-                  className={`shrink-0 text-(--brand) transition-transform ${isExpanded ? 'rotate-180' : ''}`}
-                />
-              )}
-            </button>
-            <div
-              id={`today-feedings-${baby.id}`}
-              className="mt-1 divide-y divide-(--line) rounded-2xl border border-(--line) bg-(--surface-2) px-3"
-            >
-              {(isExpanded ? todayRows : todayRows.slice(0, previewRows)).map(({feed: item, event}) =>
-                item ? (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className="flex min-h-12 w-full items-center gap-2 text-left text-sm"
-                    onClick={() => onEditFeed(item)}
-                  >
-                    <span className="w-12 font-semibold text-(--ink)">{timeLabel(item.fed_at)}</span>
-                    <span className="min-w-0 flex-1 truncate text-(--muted)">
-                      {typeLabels[item.feeding_type]} · {recorderName(item.created_by)}
-                    </span>
-                    <strong className="text-(--ink)">{feedingAmount(item)}</strong>
-                    <ChevronRight size={16} className="text-(--faint)" />
-                  </button>
-                ) : event ? (
-                  <button
-                    key={event.id}
-                    type="button"
-                    className="flex min-h-12 w-full items-center gap-2 text-left text-sm"
-                    onClick={() => onEditEvent(event)}
-                  >
-                    <span className="w-12 font-semibold text-(--ink)">{timeLabel(event.started_at)}</span>
-                    <EventBadge kind={event.kind} size={24} />
-                    <span className="min-w-12 flex-1 truncate text-(--muted)">
-                      {eventLabel[event.kind]()}
-                      {event.kind === 'medicine' && event.note ? ` · ${event.note}` : ''}
-                    </span>
-                    <strong className="min-w-0 truncate text-(--ink)">{eventDetail(event, now)}</strong>
-                    <ChevronRight size={16} className="text-(--faint)" />
-                  </button>
-                ) : null,
-              )}
-              {!isExpanded && todayRows.length > previewRows && (
                 <button
                   type="button"
-                  className="flex min-h-10 w-full items-center justify-center text-[13px] font-semibold text-(--brand)"
-                  onClick={() => setExpanded(list => [...list, baby.id])}
+                  className={`${quick} border-(--plum)/30 text-(--plum) active:bg-(--plum-pale)`}
+                  onClick={() => onStartEvent(baby, 'sleep', ['sleep'])}
                 >
-                  {tr(`查看今天全部 ${todayRows.length} 条`, `Show all ${todayRows.length} today`)}
+                  {tr('补记一段', 'Add past sleep')}
                 </button>
-              )}
-            </div>
-          </div>
+              </div>
+            )}
+          </section>
         )}
-      </section>
+      </>
+    );
+  }
+
+  const detailBaby = detail ? (babies.find(b => b.id === detail.baby) ?? null) : null;
+  /** Today's records of one kind, opened from the top of a card. */
+  function renderDetail(baby: Baby, kind: DetailKind) {
+    const day = dayOf(baby);
+    const close = () => setDetail(null);
+    const row = 'flex min-h-12 w-full items-center gap-2 text-left text-sm';
+    const rows =
+      kind === 'feed'
+        ? day.feeds.map(item => (
+            <button
+              key={item.id}
+              type="button"
+              className={row}
+              onClick={() => {
+                close();
+                onEditFeed(item);
+              }}
+            >
+              <span className="w-12 font-semibold text-(--ink)">{timeLabel(item.fed_at)}</span>
+              <span className="min-w-0 flex-1 truncate text-(--muted)">
+                {typeLabels[item.feeding_type]} · {recorderName(item.created_by)}
+              </span>
+              <strong className="text-(--ink)">{feedingAmount(item)}</strong>
+              <ChevronRight size={16} className="text-(--faint)" />
+            </button>
+          ))
+        : (kind === 'diaper' ? day.diapers : day.sleeps).map(event => (
+            <button
+              key={event.id}
+              type="button"
+              className={row}
+              onClick={() => {
+                close();
+                onEditEvent(event);
+              }}
+            >
+              <span className="shrink-0 font-semibold text-(--ink)">{eventTime(event)}</span>
+              <span className="min-w-0 flex-1 truncate text-(--muted)">
+                {recorderName(event.created_by)}
+                {event.note ? ` · ${event.note}` : ''}
+              </span>
+              <strong className="min-w-0 truncate text-(--ink)">{eventDetail(event, now)}</strong>
+              <ChevronRight size={16} className="shrink-0 text-(--faint)" />
+            </button>
+          ));
+    const names = {
+      feed: tr('今天的喂奶', 'Feeds today'),
+      diaper: tr('今天的尿布', 'Diapers today'),
+      sleep: tr('今天的睡眠', 'Sleep today'),
+    };
+    const add = {
+      feed: [tr('记录喂奶', 'Log a feed'), () => onStartFeed(baby, 0)] as const,
+      diaper: [tr('记录尿布', 'Log a diaper'), () => onQuickDiaper(baby)] as const,
+      sleep: [tr('记录睡眠', 'Log sleep'), () => onStartEvent(baby, 'sleep', ['sleep'])] as const,
+    }[kind];
+    const stat = todayText(day, kind);
+    return createPortal(
+      <div
+        className="fixed inset-0 z-30 flex items-end justify-center bg-[#10231b]/40"
+        onMouseDown={e => {
+          if (e.target === e.currentTarget) close();
+        }}
+      >
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={names[kind]}
+          className="safe-bottom flex max-h-[82dvh] w-full max-w-lg flex-col rounded-t-[32px] bg-(--surface-2) p-5 shadow-2xl"
+        >
+          <div className="mx-auto mb-4 h-1.5 w-12 shrink-0 rounded-full bg-(--line)" />
+          <div className="flex shrink-0 items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="truncate text-sm text-(--brand)">
+                {babyName(baby)}
+                {stat ? ` · ${stat}` : ''}
+              </p>
+              <h2 className="text-2xl font-semibold">{names[kind]}</h2>
+            </div>
+            <button
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-(--chip)"
+              aria-label={tr('关闭', 'Close')}
+              onClick={close}
+            >
+              <X size={20} />
+            </button>
+          </div>
+          {rows.length ? (
+            <div className="mt-4 min-h-0 flex-1 divide-y divide-(--line) overflow-y-auto rounded-2xl border border-(--line) bg-(--surface) px-3">
+              {rows}
+            </div>
+          ) : (
+            <p className="mt-4 rounded-2xl border border-dashed border-(--line-strong) px-4 py-8 text-center text-sm text-(--muted)">
+              {tr('今天还没有记录', 'Nothing logged yet today')}
+            </p>
+          )}
+          <button
+            type="button"
+            className="mt-4 flex min-h-12 w-full shrink-0 items-center justify-center gap-2 rounded-full bg-(--brand-solid) text-base font-semibold text-white transition active:scale-[.98]"
+            onClick={() => {
+              close();
+              add[1]();
+            }}
+          >
+            <Plus size={18} className="shrink-0" />
+            {add[0]}
+          </button>
+        </div>
+      </div>,
+      document.body,
     );
   }
 
@@ -706,8 +747,8 @@ export default function TodayView({
             })}
           </div>
           {!multi ? (
-            <div ref={scroller} className="mt-2.5 flex min-h-(--slide-min) flex-1 flex-col">
-              {renderCard(babies[0], 0)}
+            <div ref={scroller} className="mt-2.5 flex min-h-(--slide-min) flex-1 flex-col gap-2.5">
+              {renderCard(babies[0])}
             </div>
           ) : (
             <>
@@ -728,9 +769,9 @@ export default function TodayView({
                       `${babyName(baby)}，第 ${i + 1} 个，共 ${babies.length} 个`,
                       `${babyName(baby)}, ${i + 1} of ${babies.length}`,
                     )}
-                    className={`flex min-h-(--slide-min) w-[calc(100%-56px)] shrink-0 flex-col snap-always ${i === babies.length - 1 ? 'snap-end' : 'snap-start'}`}
+                    className={`flex min-h-(--slide-min) w-[calc(100%-36px)] shrink-0 flex-col gap-2.5 snap-always ${i === babies.length - 1 ? 'snap-end' : 'snap-start'}`}
                   >
-                    {renderCard(baby, i)}
+                    {renderCard(baby)}
                   </div>
                 ))}
                 <div aria-hidden className="w-2 shrink-0" />
@@ -765,6 +806,7 @@ export default function TodayView({
           </button>
         </div>
       )}
+      {detail && detailBaby && renderDetail(detailBaby, detail.kind)}
       {logBaby &&
         createPortal(
           <div

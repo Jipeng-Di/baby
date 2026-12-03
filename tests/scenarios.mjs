@@ -237,7 +237,7 @@ await scenario('1 Emily: sign in, create family, add newborn, quick log', async 
   await page.getByRole('button', {name: /^Feed: nothing yet/}).waitFor();
   await quickLog(page, 60);
   await page.getByRole('button', {name: /^Feed: .*60 ml/}).waitFor();
-  await page.getByRole('button', {name: /^Today · 60 ml · 1 feeds/}).waitFor();
+  await page.getByText('60 ml · 1×').waitFor();
   await shot('emily-today');
 });
 
@@ -305,7 +305,7 @@ await scenario('4 Sofia: breastfeeding minutes and mixed feeds', async ({page, s
   await dialog.getByLabel('Amount (ml)').fill('40');
   await dialog.getByRole('button', {name: /^Save$/}).click();
   await dialog.waitFor({state: 'hidden'});
-  await page.getByRole('button', {name: /^Today · 40 ml · nursing 18 min · 2 feeds/}).waitFor();
+  await page.getByText('40 ml · 18 min · 2×').waitFor();
   await shot('sofia-today');
 });
 
@@ -448,7 +448,7 @@ await scenario('9 Chen: logs offline, syncs when back, exports CSV', async ({pag
   await shot('chen-offline-pending');
   await context.setOffline(false);
   await page.getByText(/waiting to sync/).waitFor({state: 'hidden', timeout: 40000});
-  await page.getByRole('button', {name: /^Today · 210 ml · 2 feeds/}).waitFor();
+  await page.getByText('210 ml · 2×').waitFor();
   await openSettings(page);
   await page.getByRole('button', {name: /Export data/}).click();
   const [download] = await Promise.all([

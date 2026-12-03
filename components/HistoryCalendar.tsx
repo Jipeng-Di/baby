@@ -1,9 +1,9 @@
 'use client';
 import {useMemo, useState} from 'react';
-import {ChevronLeft, ChevronRight} from 'lucide-react';
+import {ChevronLeft, ChevronRight, Moon} from 'lucide-react';
 import type {Baby, BabyEvent, EventKind, Feeding} from '@/lib/types';
 import {durationText, eventDetail, eventLabel, eventTime, onDay, summarize} from '@/lib/events';
-import {EventBadge, eventTone} from './event-ui';
+import {DiaperIcon, EventBadge, eventTone} from './event-ui';
 import {babyName, typeLabels} from '@/lib/types';
 import {dateLabel, dayKey, timeLabel} from '@/lib/dates';
 import {locale, tr} from '@/lib/i18n';
@@ -31,10 +31,21 @@ type Props = {
 function monthKey(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
 }
-function moveMonth(value: string, offset: number) {
-  const [year, month] = value.split('-').map(Number);
-  return new Date(year, month - 1 + offset, 1);
+const noon = (key: string) => new Date(`${key}T12:00:00`);
+function addDays(key: string, days: number) {
+  const date = noon(key);
+  date.setDate(date.getDate() + days);
+  return dayKey(date);
 }
+/** How much of the calendar is shown: one day, the week around the chosen day, or its month. */
+type View = 'day' | 'week' | 'month';
+const views: [View, () => string][] = [
+  ['day', () => tr('日', 'Day')],
+  ['week', () => tr('周', 'Week')],
+  ['month', () => tr('月', 'Month')],
+];
+/** Sleep in a calendar cell: "9.5h". */
+const compactHours = (minutes: number) => `${Math.round(minutes / 6) / 10}h`;
 type Filter = 'all' | 'feed' | 'sleep' | 'diaper' | 'other';
 const filters: [Filter, () => string][] = [
   ['all', () => tr('全部', 'All')],
@@ -161,10 +172,10 @@ export default function HistoryCalendar({
   const unit = useUnit();
   const today = dayKey(new Date());
   const [babyId, setBabyId] = useState('');
-  const [month, setMonth] = useState(() => monthKey(new Date()));
+  const [view, setView] = useState<View>('week');
   const [selectedDate, setSelectedDate] = useState(today);
+  const month = selectedDate.slice(0, 7);
   const [filter, setFilter] = useState<Filter>('all');
-  const currentMonth = today.slice(0, 7);
   const selectedBabyId =
     babyId && babies.some(baby => baby.id === babyId)
       ? babyId
@@ -216,24 +227,71 @@ export default function HistoryCalendar({
         .sort((a, b) => new Date(b.fed_at).getTime() - new Date(a.fed_at).getTime()),
     [filtered, selectedDate],
   );
-  const calendar = useMemo(() => {
+  // The days on screen: the whole month (with blanks before the 1st), or Sunday to Saturday of the
+  // chosen day's week. The day view has no grid.
+  const cells = useMemo(() => {
+    if (view === 'week') {
+      const sunday = addDays(selectedDate, -noon(selectedDate).getDay());
+      return {blanks: 0, days: Array.from({length: 7}, (_, i) => addDays(sunday, i))};
+    }
     const [year, monthNumber] = month.split('-').map(Number);
-    const first = new Date(year, monthNumber - 1, 1);
     const count = new Date(year, monthNumber, 0).getDate();
     return {
-      year,
-      monthNumber,
-      offset: first.getDay(),
+      blanks: new Date(year, monthNumber - 1, 1).getDay(),
       days: Array.from({length: count}, (_, index) => `${month}-${String(index + 1).padStart(2, '0')}`),
     };
-  }, [month]);
-  function changeMonth(offset: number) {
-    const next = moveMonth(month, offset);
-    const key = monthKey(next);
-    onMonthChange(next);
-    setMonth(key);
-    setSelectedDate(key === currentMonth ? today : `${key}-01`);
+  }, [view, month, selectedDate]);
+  // Diapers and sleep for each day on screen.
+  const dailyCare = useMemo(() => {
+    const result = new Map<string, {diapers: number; sleepMinutes: number}>();
+    if (view === 'day' || !babyEvents.length) return result;
+    for (const key of cells.days) {
+      const [from, to] = dayBounds(key);
+      const sum = summarize(
+        babyEvents.filter(e => onDay(e, from, to, now)),
+        from,
+        to,
+        now,
+      );
+      if (sum.diapers || sum.sleepMinutes >= 1) result.set(key, sum);
+    }
+    return result;
+  }, [view, cells, babyEvents, now]);
+  const title =
+    view === 'month'
+      ? tr(
+          `${Number(month.slice(0, 4))}年${Number(month.slice(5))}月`,
+          noon(`${month}-01`).toLocaleDateString(locale(), {month: 'long', year: 'numeric'}),
+        )
+      : view === 'week'
+        ? [cells.days[0], cells.days[6]]
+            .map(key => noon(key).toLocaleDateString(locale(), {month: 'short', day: 'numeric'}))
+            .join(' – ')
+        : noon(selectedDate).toLocaleDateString(locale(), {weekday: 'long', month: 'short', day: 'numeric'});
+  /** Where the arrows go: the same day a week or a day away, or the 1st of the next month. */
+  function target(offset: number) {
+    if (view === 'day') return addDays(selectedDate, offset);
+    if (view === 'week') return addDays(selectedDate, offset * 7);
+    const [year, monthNumber] = month.split('-').map(Number);
+    const key = monthKey(new Date(year, monthNumber - 1 + offset, 1));
+    return key === today.slice(0, 7) ? today : `${key}-01`;
   }
+  // Nothing to see in the future: going forward stops at the period that holds today.
+  const canGoForward =
+    view === 'day'
+      ? selectedDate < today
+      : view === 'week'
+        ? cells.days[6] < today
+        : month < today.slice(0, 7);
+  function move(offset: number) {
+    let next = target(offset);
+    if (next > today) next = today;
+    // Make sure the records of the period we land on are loaded.
+    const first = view === 'week' ? addDays(next, -noon(next).getDay()) : next;
+    onMonthChange(new Date(Number(first.slice(0, 4)), Number(first.slice(5, 7)) - 1, 1));
+    setSelectedDate(next);
+  }
+  const period = {day: tr('天', 'day'), week: tr('周', 'week'), month: tr('个月', 'month')}[view];
   return (
     <>
       <BabyChips
@@ -243,106 +301,140 @@ export default function HistoryCalendar({
         avatarUrls={avatarUrls}
         label={tr('选择宝宝', 'Choose baby')}
       />
+      <div
+        className="grid grid-cols-3 gap-1 rounded-2xl border border-(--line) bg-(--surface)/60 p-1"
+        role="radiogroup"
+        aria-label={tr('日历范围', 'Calendar range')}
+      >
+        {views.map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            role="radio"
+            aria-checked={view === key}
+            className={`min-h-9 rounded-xl text-sm font-semibold transition ${view === key ? 'bg-(--surface) text-(--brand) shadow-[0_2px_8px_rgba(19,50,39,.08)]' : 'text-(--muted)'}`}
+            onClick={() => setView(key)}
+          >
+            {label()}
+          </button>
+        ))}
+      </div>
       <section className="ui-card p-3">
         <div className="flex items-center justify-between px-1 py-2">
           <button
             type="button"
             className="ui-icon-button"
-            aria-label={tr('上个月', 'Previous month')}
-            onClick={() => changeMonth(-1)}
+            aria-label={tr(`上一${period}`, `Previous ${period}`)}
+            onClick={() => move(-1)}
           >
             <ChevronLeft size={20} />
           </button>
           <div className="text-center">
-            <h2 className="text-lg font-semibold tracking-tight">
-              {tr(
-                `${calendar.year}年${calendar.monthNumber}月`,
-                new Date(calendar.year, calendar.monthNumber - 1, 1).toLocaleDateString(locale(), {
-                  month: 'long',
-                  year: 'numeric',
-                }),
-              )}
-            </h2>
-            {loadingOlder && (
+            <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
+            {loadingOlder ? (
               <p className="text-xs text-(--soft)" role="status">
                 {tr('正在加载…', 'Loading…')}
               </p>
+            ) : (
+              selectedDate !== today && (
+                <button
+                  type="button"
+                  className="text-xs font-semibold text-(--brand)"
+                  onClick={() => setSelectedDate(today)}
+                >
+                  {tr('回到今天', 'Back to today')}
+                </button>
+              )
             )}
           </div>
           <button
             type="button"
-            disabled={month >= currentMonth}
+            disabled={!canGoForward}
             className="ui-icon-button disabled:cursor-not-allowed disabled:opacity-30"
-            aria-label={tr('下个月', 'Next month')}
-            onClick={() => changeMonth(1)}
+            aria-label={tr(`下一${period}`, `Next ${period}`)}
+            onClick={() => move(1)}
           >
             <ChevronRight size={20} />
           </button>
         </div>
-        <div className="mt-2 grid grid-cols-7 text-center text-xs font-semibold text-(--soft)">
-          {weekdayNames().map((day, index) => (
-            <div className="py-2" key={index}>
-              {day}
+        {view !== 'day' && (
+          <>
+            <div className="mt-2 grid grid-cols-7 text-center text-xs font-semibold text-(--soft)">
+              {weekdayNames().map((day, index) => (
+                <div className="py-2" key={index}>
+                  {day}
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-        <div className="grid grid-cols-7 gap-1">
-          {Array.from({length: calendar.offset}, (_, index) => (
-            <div key={`blank-${index}`} />
-          ))}
-          {calendar.days.map(key => {
-            const day = daily.get(key);
-            const selected = selectedDate === key;
-            const isToday = key === today;
-            return (
-              <button
-                type="button"
-                key={key}
-                aria-pressed={selected}
-                aria-label={tr(
-                  `${key}，${day ? amountLabel(day.total, day.hasAmount, day.minutes) : '无记录'}`,
-                  `${key}, ${day ? amountLabel(day.total, day.hasAmount, day.minutes) : 'no records'}`,
-                )}
-                className={`relative flex min-h-[68px] flex-col items-center rounded-xl border px-0.5 py-1.5 transition ${selected ? 'border-(--brand) bg-(--brand-pale) shadow-[0_3px_10px_rgba(19,121,91,.12)]' : day ? 'border-(--line) bg-(--surface-2)' : 'border-transparent bg-(--surface-2)'} active:scale-[.97]`}
-                onClick={() => setSelectedDate(key)}
-              >
-                <span
-                  className={`flex h-6 w-6 items-center justify-center rounded-full text-sm font-semibold ${isToday ? 'bg-(--brand-solid) text-white' : selected ? 'text-(--brand)' : 'text-(--ink-2)'}`}
-                >
-                  {Number(key.slice(-2))}
-                </span>
-                {day ? (
-                  <>
-                    <span className="mt-1 max-w-full truncate text-[10px] font-bold leading-none text-(--brand)">
-                      {day.hasAmount
-                        ? compactVolume(day.total)
-                        : day.minutes
-                          ? minutesLabel(day.minutes)
-                          : `— ${unit}`}
+            <div className="grid grid-cols-7 gap-1">
+              {Array.from({length: cells.blanks}, (_, index) => (
+                <div key={`blank-${index}`} />
+              ))}
+              {cells.days.map(key => {
+                const day = daily.get(key);
+                const selected = selectedDate === key;
+                const isToday = key === today;
+                const care = dailyCare.get(key);
+                const week = view === 'week';
+                return (
+                  <button
+                    type="button"
+                    key={key}
+                    aria-pressed={selected}
+                    aria-label={tr(
+                      `${key}，${day ? amountLabel(day.total, day.hasAmount, day.minutes) : '无记录'}`,
+                      `${key}, ${day ? amountLabel(day.total, day.hasAmount, day.minutes) : 'no records'}`,
+                    )}
+                    disabled={key > today}
+                    className={`relative flex flex-col items-center rounded-xl border px-0.5 py-1.5 transition disabled:opacity-40 ${week ? 'min-h-[118px] gap-1.5' : 'min-h-[92px] gap-1'} ${selected ? 'border-(--brand) bg-(--brand-pale) shadow-[0_3px_10px_rgba(19,121,91,.12)]' : day || care ? 'border-(--line) bg-(--surface-2)' : 'border-transparent bg-(--surface-2)'} active:scale-[.97]`}
+                    onClick={() => setSelectedDate(key)}
+                  >
+                    <span
+                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-sm font-semibold ${isToday ? 'bg-(--brand-solid) text-white' : selected ? 'text-(--brand)' : 'text-(--ink-2)'}`}
+                    >
+                      {Number(key.slice(-2))}
                     </span>
-                    <span className="mt-1 text-[9px] leading-none text-(--soft)">
-                      {day.count}
-                      {tr('次', '×')}
-                    </span>
-                  </>
-                ) : null}
-                {dailyKinds.get(key) && (
-                  <span className="mt-auto flex gap-0.5 pt-0.5">
-                    {(['sleep', 'diaper', 'other'] as const)
-                      .filter(k => dailyKinds.get(key)!.has(k))
-                      .map(k => (
+                    {day && (
+                      <>
                         <span
-                          key={k}
-                          className="h-1.5 w-1.5 rounded-full"
-                          style={{background: eventTone[k === 'other' ? 'bath' : k].bar}}
-                        />
-                      ))}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
+                          className={`max-w-full truncate font-bold leading-none text-(--brand) text-[10px]`}
+                        >
+                          {day.hasAmount
+                            ? compactVolume(day.total)
+                            : day.minutes
+                              ? minutesLabel(day.minutes)
+                              : `— ${unit}`}
+                        </span>
+                        <span className="text-[9px] leading-none text-(--soft)">
+                          {day.count}
+                          {tr('次', '×')}
+                        </span>
+                      </>
+                    )}
+                    {!!care?.diapers && (
+                      <span className="flex items-center gap-0.5 text-[10px] leading-none font-semibold text-(--warm-ink)">
+                        <DiaperIcon size={10} className="shrink-0 text-(--warm)" />
+                        {care.diapers}
+                      </span>
+                    )}
+                    {!!care && care.sleepMinutes >= 1 && (
+                      <span className="flex items-center gap-0.5 text-[10px] leading-none font-semibold text-(--plum)">
+                        <Moon size={10} className="shrink-0" />
+                        {compactHours(care.sleepMinutes)}
+                      </span>
+                    )}
+                    {dailyKinds.get(key)?.has('other') && (
+                      <span
+                        className="mt-auto h-1.5 w-1.5 rounded-full"
+                        style={{background: eventTone.bath.bar}}
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        )}
       </section>
       <section className="space-y-3">
         <div>
