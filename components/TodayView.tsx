@@ -7,6 +7,7 @@ import {tap} from '@/lib/native';
 import {locale} from '@/lib/i18n';
 import BabyAvatar from './BabyAvatar';
 import {useWeather} from './WeatherCard';
+import {DayRhythm} from './HistoryCalendar';
 import {moduleOn, useHomePrefs} from '@/lib/home-prefs';
 import {babyAge, localDay, timeLabel} from '@/lib/dates';
 import {
@@ -119,16 +120,16 @@ function Elapsed({minutes, ago = false}: {minutes: number; ago?: boolean}) {
             [m % 60, tr('分', 'm')],
           ]
         : [[m, tr('分钟', 'm')]];
-  const unit = 'text-[10px] font-semibold text-(--muted)';
+  const unit = 'text-[11px] font-semibold text-(--muted)';
   return (
     <>
       {parts.map(([n, u], i) => (
-        <span key={u} className={i ? 'ml-0.5' : ''}>
+        <span key={u} className={i ? 'ml-1' : ''}>
           {n}
-          <small className={unit}>{u}</small>
+          <small className={`ml-px ${unit}`}>{u}</small>
         </span>
       ))}
-      {ago && <small className={`ml-0.5 font-medium! ${unit}`}>{tr('前', 'ago')}</small>}
+      {ago && <small className={`font-medium! ${unit} ${tr('ml-px', 'ml-1')}`}>{tr('前', 'ago')}</small>}
     </>
   );
 }
@@ -158,6 +159,8 @@ export default function TodayView({
   const showSleep = !!events && moduleOn(prefs.sleep, now);
   // The "more" row offers whatever has no tile of its own.
   const moreKinds = eventKinds.filter(k => !(k === 'diaper' && showDiaper) && !(k === 'sleep' && showSleep));
+  // Height the cards have to fill; spare room is used for today's latest records and the day strip.
+  const [room, setRoom] = useState(0);
   // Today's records of one kind, opened by tapping the top of a card.
   const [detail, setDetail] = useState<{baby: string; kind: DetailKind} | null>(null);
   const [active, setActive] = useState(0);
@@ -240,7 +243,10 @@ export default function TodayView({
     };
     measure();
     // The tab bar is watched too: its height changes once the safe-area inset is known.
-    const observer = new ResizeObserver(measure);
+    const observer = new ResizeObserver(() => {
+      measure();
+      setRoom(available());
+    });
     if (el.parentElement) observer.observe(el.parentElement);
     const tabBar = document.querySelector<HTMLElement>('[data-tab-bar]');
     if (tabBar) observer.observe(tabBar);
@@ -281,6 +287,7 @@ export default function TodayView({
       asleep: showSleep ? openSleep(care, baby.id) : undefined,
       lastSleep: care.find(e => e.kind === 'sleep' && e.ended_at),
       lastDiaper: care.find(e => e.kind === 'diaper'),
+      today,
       diapers: today.filter(e => e.kind === 'diaper'),
       sleeps: today.filter(e => e.kind === 'sleep'),
       summary: summarize(care, start.getTime(), end.getTime(), now),
@@ -301,6 +308,49 @@ export default function TodayView({
     return day.summary.sleepMinutes >= 1 ? shortDuration(day.summary.sleepMinutes) : '';
   }
 
+  /** Today's records of one kind as tappable rows, newest first. */
+  function recordRows(day: ReturnType<typeof dayOf>, kind: DetailKind, limit: number, picked?: () => void) {
+    const row = 'flex min-h-11 w-full items-center gap-2 text-left text-sm';
+    return kind === 'feed'
+      ? day.feeds.slice(0, limit).map(item => (
+          <button
+            key={item.id}
+            type="button"
+            className={row}
+            onClick={() => {
+              picked?.();
+              onEditFeed(item);
+            }}
+          >
+            <span className="w-12 font-semibold text-(--ink)">{timeLabel(item.fed_at)}</span>
+            <span className="min-w-0 flex-1 truncate text-(--muted)">
+              {typeLabels[item.feeding_type]} · {recorderName(item.created_by)}
+            </span>
+            <strong className="text-(--ink)">{feedingAmount(item)}</strong>
+            <ChevronRight size={16} className="text-(--faint)" />
+          </button>
+        ))
+      : (kind === 'diaper' ? day.diapers : day.sleeps).slice(0, limit).map(event => (
+          <button
+            key={event.id}
+            type="button"
+            className={row}
+            onClick={() => {
+              picked?.();
+              onEditEvent(event);
+            }}
+          >
+            <span className="shrink-0 font-semibold text-(--ink)">{eventTime(event)}</span>
+            <span className="min-w-0 flex-1 truncate text-(--muted)">
+              {recorderName(event.created_by)}
+              {event.note ? ` · ${event.note}` : ''}
+            </span>
+            <strong className="min-w-0 truncate text-(--ink)">{eventDetail(event, now)}</strong>
+            <ChevronRight size={16} className="shrink-0 text-(--faint)" />
+          </button>
+        ));
+  }
+
   // Three cards per baby, one for each thing the family tracks. The top of a card opens today's
   // records of that kind; the buttons under it log a new one.
   function renderCard(baby: Baby) {
@@ -309,8 +359,7 @@ export default function TodayView({
     const quickAmounts = quickAmountsFor(feedings, baby.id, 3);
     const since = (iso: string) => (now - new Date(iso).getTime()) / 60000;
     const alert = prefs.gapAlert && !!gap?.long;
-    const card =
-      'flex max-h-[210px] flex-1 flex-col justify-center rounded-[26px] border p-3.5 shadow-[0_8px_24px_rgba(35,67,54,.06)]';
+    const card = 'flex flex-col rounded-[26px] border p-3.5 shadow-[0_8px_24px_rgba(35,67,54,.06)]';
     const badge = 'flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl';
     const title = 'text-[15px] font-semibold text-(--ink)';
     const value = 'flex items-baseline whitespace-nowrap text-[26px] leading-none font-bold tracking-tight';
@@ -343,6 +392,19 @@ export default function TodayView({
           <span className="mt-2.5 flex items-baseline gap-2 px-0.5">{line}</span>
         </button>
       );
+    };
+    // With fewer cards there is room to spare: first a strip of the whole day, then each card's
+    // latest records of today. A card is about 164px tall, a record 44px.
+    const cards = 1 + Number(showDiaper) + Number(showSleep);
+    let spare = room - cards * 164 - (cards - 1) * 10;
+    const strip = spare >= 124 && (day.feeds.length > 0 || day.today.length > 0);
+    if (strip) spare -= 124;
+    const inlineRows = Math.min(5, Math.max(0, Math.floor((spare / cards - 16) / 44)));
+    const latest = (kind: DetailKind) => {
+      const rows = inlineRows ? recordRows(day, kind, inlineRows) : [];
+      return rows.length ? (
+        <div className="mt-3 divide-y divide-(--line) rounded-2xl bg-(--surface)/70 px-3">{rows}</div>
+      ) : null;
     };
     const nothing = <span className="text-[15px] text-(--soft)">{tr('还没有记录', 'Nothing yet')}</span>;
     return (
@@ -405,6 +467,7 @@ export default function TodayView({
               {tr('其他', 'Other')}
             </button>
           </div>
+          {latest('feed')}
         </section>
         {showDiaper && (
           <section className={`${card} border-(--warm-line) bg-(--warm-pale)`}>
@@ -453,6 +516,7 @@ export default function TodayView({
                 </button>
               ))}
             </div>
+            {latest('diaper')}
           </section>
         )}
         {showSleep && (
@@ -525,6 +589,20 @@ export default function TodayView({
                 </button>
               </div>
             )}
+            {latest('sleep')}
+          </section>
+        )}
+        {strip && (
+          <section aria-label={tr('今天一览', 'Today at a glance')}>
+            <DayRhythm
+              from={start.getTime()}
+              to={end.getTime()}
+              feeds={day.feeds}
+              events={day.today.filter(
+                e => !(e.kind === 'sleep' && !showSleep) && !(e.kind === 'diaper' && !showDiaper),
+              )}
+              now={now}
+            />
           </section>
         )}
       </>
@@ -536,46 +614,7 @@ export default function TodayView({
   function renderDetail(baby: Baby, kind: DetailKind) {
     const day = dayOf(baby);
     const close = () => setDetail(null);
-    const row = 'flex min-h-12 w-full items-center gap-2 text-left text-sm';
-    const rows =
-      kind === 'feed'
-        ? day.feeds.map(item => (
-            <button
-              key={item.id}
-              type="button"
-              className={row}
-              onClick={() => {
-                close();
-                onEditFeed(item);
-              }}
-            >
-              <span className="w-12 font-semibold text-(--ink)">{timeLabel(item.fed_at)}</span>
-              <span className="min-w-0 flex-1 truncate text-(--muted)">
-                {typeLabels[item.feeding_type]} · {recorderName(item.created_by)}
-              </span>
-              <strong className="text-(--ink)">{feedingAmount(item)}</strong>
-              <ChevronRight size={16} className="text-(--faint)" />
-            </button>
-          ))
-        : (kind === 'diaper' ? day.diapers : day.sleeps).map(event => (
-            <button
-              key={event.id}
-              type="button"
-              className={row}
-              onClick={() => {
-                close();
-                onEditEvent(event);
-              }}
-            >
-              <span className="shrink-0 font-semibold text-(--ink)">{eventTime(event)}</span>
-              <span className="min-w-0 flex-1 truncate text-(--muted)">
-                {recorderName(event.created_by)}
-                {event.note ? ` · ${event.note}` : ''}
-              </span>
-              <strong className="min-w-0 truncate text-(--ink)">{eventDetail(event, now)}</strong>
-              <ChevronRight size={16} className="shrink-0 text-(--faint)" />
-            </button>
-          ));
+    const rows = recordRows(day, kind, Infinity, close);
     const names = {
       feed: tr('今天的喂奶', 'Feeds today'),
       diaper: tr('今天的尿布', 'Diapers today'),

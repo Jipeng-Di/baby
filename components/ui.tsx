@@ -1,4 +1,5 @@
 'use client';
+import type {ReactNode} from 'react';
 import type {LucideIcon} from 'lucide-react';
 import BabyAvatar from './BabyAvatar';
 import {EmptyArt, type EmptyKind} from './art';
@@ -9,13 +10,18 @@ export const input = 'ui-input';
 export const primary = 'ui-primary';
 export const card = 'ui-card';
 
-export function PageIntro({title}: {title: string}) {
+/** The page title, with an optional control (such as a view switch) on the same line. */
+export function PageIntro({title, children}: {title: string; children?: ReactNode}) {
   return (
-    <header className="px-1">
-      <h1 className="page-title">{title}</h1>
+    <header className="flex min-h-11 items-center justify-between gap-3 px-1">
+      <h1 className="page-title mt-0!">{title}</h1>
+      {children}
     </header>
   );
 }
+/** A small pill for filters and options: filled when chosen. */
+export const chip = (on: boolean) =>
+  `min-h-9 shrink-0 rounded-full px-3.5 text-[13px] font-semibold transition active:scale-[.97] ${on ? 'bg-(--brand-solid) text-white' : 'bg-(--chip) text-(--muted)'}`;
 export function Alert({text, good = false}: {text: string; good?: boolean}) {
   return (
     <p
@@ -44,6 +50,7 @@ export function Segmented<T extends string | number>({
   onChange,
   label,
   tabs = false,
+  inline = false,
 }: {
   options: readonly SegmentOption<T>[];
   value: T;
@@ -51,10 +58,12 @@ export function Segmented<T extends string | number>({
   label: string;
   /** Render as a tablist (the options switch views) instead of a button group. */
   tabs?: boolean;
+  /** A narrow version that sits next to a page title instead of filling the row. */
+  inline?: boolean;
 }) {
   return (
     <div
-      className="flex rounded-[18px] border border-(--rim)/80 bg-(--chip)/80 p-1.5 shadow-inner"
+      className={`flex rounded-2xl bg-(--chip) p-1 ${inline ? 'shrink-0' : ''}`}
       role={tabs ? 'tablist' : 'group'}
       aria-label={label}
     >
@@ -67,10 +76,10 @@ export function Segmented<T extends string | number>({
             role={tabs ? 'tab' : undefined}
             aria-selected={tabs ? on : undefined}
             aria-pressed={tabs ? undefined : on}
-            className={`flex min-h-11 flex-1 items-center justify-center gap-2 rounded-[14px] font-semibold transition ${on ? 'bg-(--paper) text-(--brand) shadow-[0_3px_12px_rgba(30,67,52,.09)]' : 'text-(--muted)'}`}
+            className={`flex items-center justify-center gap-1.5 rounded-xl font-semibold transition ${inline ? 'min-h-9 px-3.5 text-sm' : 'min-h-10 flex-1 text-[15px]'} ${on ? 'bg-(--surface) text-(--brand) shadow-[0_1px_6px_rgba(30,67,52,.1)]' : 'text-(--muted)'}`}
             onClick={() => onChange(key)}
           >
-            {Icon && <Icon size={18} />}
+            {Icon && !inline && <Icon size={17} />}
             {text}
           </button>
         );
@@ -103,10 +112,10 @@ export function BabyChips({
             key={b.id}
             type="button"
             aria-pressed={on}
-            className={`flex min-h-11 shrink-0 items-center gap-2 rounded-full py-1 pl-1 pr-4 font-semibold transition active:scale-[.97] ${on ? 'bg-(--brand-solid) text-white shadow-[0_6px_16px_rgba(19,105,79,.22)]' : 'border border-(--line) bg-(--surface) text-(--muted)'}`}
+            className={`flex min-h-10 shrink-0 items-center gap-1.5 rounded-full py-0.5 pl-0.5 pr-3.5 text-[15px] font-semibold transition active:scale-[.97] ${on ? 'bg-(--brand-solid) text-white' : 'border border-(--line) bg-(--surface) text-(--muted)'}`}
             onClick={() => onChange(b.id)}
           >
-            <span className="scale-[.82]">
+            <span className="scale-[.76]">
               <BabyAvatar baby={b} url={avatarUrls?.[b.id]} small onTint={on} />
             </span>
             {babyName(b)}

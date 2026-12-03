@@ -315,7 +315,7 @@ await scenario('5 Aisha: preterm baby uses corrected age on the growth chart', a
   await addBaby(page, {name: 'Zara', birthday: ago(100), sex: 'female', weeks: 34, days: 2});
   await page.getByText(/born at 34\+2/).waitFor();
   await tab(page, 'Growth');
-  await page.getByRole('tab', {name: 'Growth chart'}).click();
+  await page.getByRole('tab', {name: 'Chart'}).click();
   await openRecordGrowth(page);
   await page
     .getByLabel(/Weight/)
@@ -336,7 +336,7 @@ await scenario('6 王芳: several growth records, percentile, delete one', async
   await createFamily(page, '王家');
   await addBaby(page, {name: '小宝', birthday: ago(183), sex: 'male'});
   await tab(page, 'Growth');
-  await page.getByRole('tab', {name: 'Growth chart'}).click();
+  await page.getByRole('tab', {name: 'Chart'}).click();
   await openRecordGrowth(page);
   for (const [days, w, l] of [
     [150, 4.6, 55],

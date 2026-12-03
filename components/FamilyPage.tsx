@@ -175,7 +175,7 @@ export default function FamilyPage({
           ))}
           <button
             type="button"
-            className={`${primary} mt-3`}
+            className="mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border border-(--line-strong) bg-(--surface) font-semibold text-(--brand) transition active:scale-[.98] active:bg-(--brand-pale)"
             aria-expanded={babyFormOpen}
             aria-controls="baby-form"
             onClick={() => {

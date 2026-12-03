@@ -2,7 +2,7 @@
 import {useCallback, useEffect, useRef, useState, useMemo} from 'react';
 import {useRouter} from 'next/navigation';
 import type {User} from '@supabase/supabase-js';
-import {CalendarDays, ChartNoAxesCombined, CloudOff, Scale, Sprout} from 'lucide-react';
+import {CloudOff} from 'lucide-react';
 import {supabase} from '@/lib/supabase';
 import {
   babyName,
@@ -1393,17 +1393,19 @@ export default function App({page, inviteCode}: {page: Page; inviteCode?: string
             )}
             {(page === 'history' || page === 'trends') && (
               <>
-                <PageIntro title={tr('记录', 'Records')} />
-                <Segmented
-                  tabs
-                  label={tr('历史或趋势', 'History or trends')}
-                  value={page}
-                  onChange={switchView}
-                  options={[
-                    {value: 'history', label: tr('历史', 'History'), icon: CalendarDays},
-                    {value: 'trends', label: tr('趋势', 'Trends'), icon: ChartNoAxesCombined},
-                  ]}
-                />
+                <PageIntro title={tr('记录', 'Records')}>
+                  <Segmented
+                    tabs
+                    inline
+                    label={tr('历史或趋势', 'History or trends')}
+                    value={page}
+                    onChange={switchView}
+                    options={[
+                      {value: 'history', label: tr('历史', 'History')},
+                      {value: 'trends', label: tr('趋势', 'Trends')},
+                    ]}
+                  />
+                </PageIntro>
               </>
             )}
             {page === 'history' && (
@@ -1431,22 +1433,30 @@ export default function App({page, inviteCode}: {page: Page; inviteCode?: string
                     label: tr(`近 ${n} 天`, `Last ${n} days`),
                   }))}
                 />
-                <TrendView babies={activeBabies} feedings={feedings} days={range} />
+                <TrendView
+                  babies={activeBabies}
+                  feedings={feedings}
+                  events={eventsUnavailable ? null : events}
+                  now={now}
+                  days={range}
+                />
               </>
             )}
             {(page === 'growth' || page === 'timeline') && (
               <>
-                <PageIntro title={tr('成长', 'Growth')} />
-                <Segmented
-                  tabs
-                  label={tr('时间线或生长曲线', 'Timeline or growth chart')}
-                  value={page}
-                  onChange={switchView}
-                  options={[
-                    {value: 'timeline', label: tr('时间线', 'Timeline'), icon: Sprout},
-                    {value: 'growth', label: tr('生长曲线', 'Growth chart'), icon: Scale},
-                  ]}
-                />
+                <PageIntro title={tr('成长', 'Growth')}>
+                  <Segmented
+                    tabs
+                    inline
+                    label={tr('时间线或生长曲线', 'Timeline or growth chart')}
+                    value={page}
+                    onChange={switchView}
+                    options={[
+                      {value: 'timeline', label: tr('时间线', 'Timeline')},
+                      {value: 'growth', label: tr('生长曲线', 'Chart')},
+                    ]}
+                  />
+                </PageIntro>
               </>
             )}
             {page === 'timeline' && (

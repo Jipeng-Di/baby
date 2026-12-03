@@ -89,9 +89,7 @@ function summary(item: GrowthMeasurement) {
   return metrics
     .flatMap(metric => {
       const value = valueOf(item, metric);
-      return value === null
-        ? []
-        : [`${metricInfo[metric].label} ${storedGrowthText(metric, value)}`];
+      return value === null ? [] : [`${metricInfo[metric].label} ${storedGrowthText(metric, value)}`];
     })
     .join(' · ');
 }
@@ -478,9 +476,7 @@ export default function GrowthView({
                   <div className="rounded-2xl bg-(--surface-2) px-3 py-2.5">
                     <dt className="text-xs text-(--soft)">{tr('与同龄中位数 P50', 'vs. median P50')}</dt>
                     <dd className="mt-0.5 font-semibold text-(--ink)">
-                      {median === null
-                        ? tr('暂无', 'n/a')
-                        : signed(metric, shown.value - median)}
+                      {median === null ? tr('暂无', 'n/a') : signed(metric, shown.value - median)}
                     </dd>
                   </div>
                 </dl>
@@ -871,7 +867,7 @@ export default function GrowthView({
                         {item.note && <p className="truncate text-sm text-(--soft)">{item.note}</p>}
                       </div>
                       <button
-                        className="flex h-11 w-11 items-center justify-center rounded-full text-(--danger)"
+                        className="flex h-11 w-11 items-center justify-center rounded-full text-(--faint)"
                         aria-label={tr(
                           `删除 ${item.measured_at} 的生长记录`,
                           `Delete growth record from ${item.measured_at}`,

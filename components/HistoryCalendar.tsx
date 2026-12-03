@@ -1,14 +1,14 @@
 'use client';
 import {useMemo, useState} from 'react';
-import {ChevronLeft, ChevronRight, Moon} from 'lucide-react';
+import {ChevronLeft, ChevronRight, Milk, Moon} from 'lucide-react';
 import type {Baby, BabyEvent, EventKind, Feeding} from '@/lib/types';
 import {durationText, eventDetail, eventLabel, eventTime, onDay, summarize} from '@/lib/events';
 import {DiaperIcon, EventBadge, eventTone} from './event-ui';
-import {babyName, typeLabels} from '@/lib/types';
+import {typeLabels} from '@/lib/types';
 import {dateLabel, dayKey, timeLabel} from '@/lib/dates';
 import {locale, tr} from '@/lib/i18n';
 import {compactVolume, feedingAmount, minutesLabel, useUnit, volumeLabel, volumeNumber} from '@/lib/units';
-import {BabyChips} from './ui';
+import {BabyChips, chip, Segmented} from './ui';
 import {EmptyArt} from './art';
 
 const weekdayNames = () =>
@@ -44,8 +44,6 @@ const views: [View, () => string][] = [
   ['week', () => tr('周', 'Week')],
   ['month', () => tr('月', 'Month')],
 ];
-/** Sleep in a calendar cell: "9.5h". */
-const compactHours = (minutes: number) => `${Math.round(minutes / 6) / 10}h`;
 type Filter = 'all' | 'feed' | 'sleep' | 'diaper' | 'other';
 const filters: [Filter, () => string][] = [
   ['all', () => tr('全部', 'All')],
@@ -66,7 +64,7 @@ const dayBounds = (key: string) => {
  * The day at a glance: a 0–24 h strip with sleep as bands, feeds as tall ticks and everything else
  * as dots in its kind's color.
  */
-function DayRhythm({
+export function DayRhythm({
   from,
   to,
   feeds,
@@ -180,7 +178,6 @@ export default function HistoryCalendar({
     babyId && babies.some(baby => baby.id === babyId)
       ? babyId
       : (babies.find(baby => baby.is_active)?.id ?? babies[0]?.id ?? '');
-  const babyById = useMemo(() => new Map(babies.map(baby => [baby.id, baby])), [babies]);
   const filtered = useMemo(
     () => (selectedBabyId ? feedings.filter(item => item.baby_id === selectedBabyId) : []),
     [feedings, selectedBabyId],
@@ -203,17 +200,6 @@ export default function HistoryCalendar({
     () => (selectedBabyId ? events.filter(e => e.baby_id === selectedBabyId) : []),
     [events, selectedBabyId],
   );
-  // Which kinds of care records each day has, for the dots in the calendar cells.
-  const dailyKinds = useMemo(() => {
-    const result = new Map<string, Set<Filter>>();
-    for (const e of babyEvents) {
-      const key = dayKey(new Date(e.started_at));
-      const set = result.get(key) ?? new Set<Filter>();
-      set.add(filterOf(e.kind));
-      result.set(key, set);
-    }
-    return result;
-  }, [babyEvents]);
   const [dayFrom, dayTo] = dayBounds(selectedDate);
   const dayEvents = useMemo(
     () => babyEvents.filter(e => onDay(e, dayFrom, dayTo, now)),
@@ -301,26 +287,14 @@ export default function HistoryCalendar({
         avatarUrls={avatarUrls}
         label={tr('选择宝宝', 'Choose baby')}
       />
-      <div
-        className="grid grid-cols-3 gap-1 rounded-2xl border border-(--line) bg-(--surface)/60 p-1"
-        role="radiogroup"
-        aria-label={tr('日历范围', 'Calendar range')}
-      >
-        {views.map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            role="radio"
-            aria-checked={view === key}
-            className={`min-h-9 rounded-xl text-sm font-semibold transition ${view === key ? 'bg-(--surface) text-(--brand) shadow-[0_2px_8px_rgba(19,50,39,.08)]' : 'text-(--muted)'}`}
-            onClick={() => setView(key)}
-          >
-            {label()}
-          </button>
-        ))}
-      </div>
-      <section className="ui-card p-3">
-        <div className="flex items-center justify-between px-1 py-2">
+      <Segmented
+        label={tr('日历范围', 'Calendar range')}
+        value={view}
+        onChange={setView}
+        options={views.map(([value, label]) => ({value, label: label()}))}
+      />
+      <section className={view === 'day' ? 'ui-card p-1.5!' : 'ui-card p-3'}>
+        <div className={`flex items-center justify-between px-1 ${view === 'day' ? 'py-0.5' : 'py-2'}`}>
           <button
             type="button"
             className="ui-icon-button"
@@ -386,7 +360,7 @@ export default function HistoryCalendar({
                       `${key}, ${day ? amountLabel(day.total, day.hasAmount, day.minutes) : 'no records'}`,
                     )}
                     disabled={key > today}
-                    className={`relative flex flex-col items-center rounded-xl border px-0.5 py-1.5 transition disabled:opacity-40 ${week ? 'min-h-[118px] gap-1.5' : 'min-h-[92px] gap-1'} ${selected ? 'border-(--brand) bg-(--brand-pale) shadow-[0_3px_10px_rgba(19,121,91,.12)]' : day || care ? 'border-(--line) bg-(--surface-2)' : 'border-transparent bg-(--surface-2)'} active:scale-[.97]`}
+                    className={`relative flex flex-col items-center rounded-xl border px-0.5 py-1.5 transition disabled:opacity-40 ${week ? 'min-h-[104px] gap-2' : 'min-h-[84px] gap-1.5'} ${selected ? 'border-(--brand) bg-(--brand-pale) shadow-[0_3px_10px_rgba(19,121,91,.12)]' : day || care ? 'border-(--line) bg-(--surface-2)' : 'border-transparent bg-(--surface-2)'} active:scale-[.97]`}
                     onClick={() => setSelectedDate(key)}
                   >
                     <span
@@ -405,10 +379,6 @@ export default function HistoryCalendar({
                               ? minutesLabel(day.minutes)
                               : `— ${unit}`}
                         </span>
-                        <span className="text-[9px] leading-none text-(--soft)">
-                          {day.count}
-                          {tr('次', '×')}
-                        </span>
                       </>
                     )}
                     {!!care?.diapers && (
@@ -420,14 +390,8 @@ export default function HistoryCalendar({
                     {!!care && care.sleepMinutes >= 1 && (
                       <span className="flex items-center gap-0.5 text-[10px] leading-none font-semibold text-(--plum)">
                         <Moon size={10} className="shrink-0" />
-                        {compactHours(care.sleepMinutes)}
+                        {Math.round(care.sleepMinutes / 60)}h
                       </span>
-                    )}
-                    {dailyKinds.get(key)?.has('other') && (
-                      <span
-                        className="mt-auto h-1.5 w-1.5 rounded-full"
-                        style={{background: eventTone.bath.bar}}
-                      />
                     )}
                   </button>
                 );
@@ -437,10 +401,13 @@ export default function HistoryCalendar({
         )}
       </section>
       <section className="space-y-3">
-        <div>
-          <p className="text-sm text-(--muted)">{dateLabel(`${selectedDate}T12:00:00`)}</p>
-          <h2 className="mt-1 text-xl font-semibold">{tr('当天记录', 'Records that day')}</h2>
-        </div>
+        {/* The day view already names the day in its header. */}
+        {view !== 'day' && (
+          <div>
+            <p className="text-sm text-(--muted)">{dateLabel(`${selectedDate}T12:00:00`)}</p>
+            <h2 className="mt-1 text-xl font-semibold">{tr('当天记录', 'Records that day')}</h2>
+          </div>
+        )}
         {(() => {
           const day = daily.get(selectedDate);
           const tiles: [Filter, string, string, string][] = [
@@ -499,7 +466,7 @@ export default function HistoryCalendar({
               key={key}
               type="button"
               aria-pressed={filter === key}
-              className={`min-h-9 shrink-0 rounded-full px-3.5 text-[13px] font-semibold transition ${filter === key ? 'bg-(--brand-solid) text-white' : 'bg-(--chip) text-(--muted)'}`}
+              className={chip(filter === key)}
               onClick={() => setFilter(key)}
             >
               {label()}
@@ -527,31 +494,32 @@ export default function HistoryCalendar({
               </div>
             );
           return (
-            <div className="space-y-2">
+            <div className="divide-y divide-(--line) rounded-[22px] border border-(--line) bg-(--surface) px-4">
               {rows.map(({feed: item, event}) => {
                 if (item) {
-                  const baby = babyById.get(item.baby_id);
                   return (
                     <button
                       key={item.id}
                       type="button"
-                      className="flex min-h-16 w-full items-center gap-3 rounded-2xl border border-(--line) bg-(--surface) px-4 py-2.5 text-left shadow-[0_3px_14px_rgba(31,67,52,.04)]"
+                      className="flex min-h-[58px] w-full items-center gap-3 py-2 text-left"
                       onClick={() => onSelect(item)}
                     >
                       <div className="w-12 shrink-0 text-sm font-semibold text-(--ink-2)">
                         {timeLabel(item.fed_at)}
                       </div>
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-(--brand-pale) text-(--brand)">
+                        <Milk size={15} />
+                      </span>
                       <div className="min-w-0 flex-1">
-                        <p className="font-semibold">
+                        <p className="text-[15px] font-semibold">
                           {tr('喂奶', 'Feed')} · {typeLabels[item.feeding_type]}
                         </p>
-                        <p className="truncate text-sm text-(--soft)">
-                          {baby ? `${babyName(baby)} · ` : ''}
+                        <p className="truncate text-[13px] text-(--soft)">
                           {recorderName(item.created_by)}
                           {item.note ? ` · ${item.note}` : ''}
                         </p>
                       </div>
-                      <strong className="shrink-0 text-lg">
+                      <strong className="shrink-0 text-[17px]">
                         {item.amount_ml === null ? (
                           feedingAmount(item)
                         ) : (
@@ -571,7 +539,7 @@ export default function HistoryCalendar({
                   <button
                     key={event.id}
                     type="button"
-                    className="flex min-h-16 w-full items-center gap-3 rounded-2xl border border-(--line) bg-(--surface) px-4 py-2.5 text-left shadow-[0_3px_14px_rgba(31,67,52,.04)]"
+                    className="flex min-h-[58px] w-full items-center gap-3 py-2 text-left"
                     onClick={() => onSelectEvent(event)}
                   >
                     <div className="w-12 shrink-0 text-sm leading-tight font-semibold text-(--ink-2)">
@@ -583,10 +551,10 @@ export default function HistoryCalendar({
                           </span>
                         ))}
                     </div>
-                    <EventBadge kind={event.kind} size={32} />
+                    <EventBadge kind={event.kind} size={28} />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate font-semibold">{eventLabel[event.kind]()}</p>
-                      <p className="truncate text-sm text-(--soft)">
+                      <p className="truncate text-[15px] font-semibold">{eventLabel[event.kind]()}</p>
+                      <p className="truncate text-[13px] text-(--soft)">
                         {event.note ? `${event.note} · ` : ''}
                         {recorderName(event.created_by)}
                       </p>

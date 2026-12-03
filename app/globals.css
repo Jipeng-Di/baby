@@ -191,13 +191,11 @@ textarea::placeholder {
   gap: 8px;
   border: 1px solid rgba(9, 74, 54, 0.15);
   border-radius: 17px;
-  background: linear-gradient(145deg, #218263, #105d47);
+  background: var(--brand-solid);
   padding: 12px 20px;
   color: white;
   font-weight: 700;
-  box-shadow:
-    0 8px 20px rgba(19, 105, 79, 0.2),
-    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  box-shadow: 0 6px 16px rgba(19, 105, 79, 0.16);
   transition:
     transform 0.15s ease,
     box-shadow 0.15s ease,
