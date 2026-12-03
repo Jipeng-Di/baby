@@ -1,4 +1,4 @@
-# App Store listing: Feedbook 1.0.0
+# App Store listing: Feedbook
 
 Everything App Store Connect asks for, ready to paste. Demo-account credentials live in `.env.local` (git-ignored), not here.
 Re-create them with `scripts/seed-demo-account.mjs`.
@@ -39,6 +39,8 @@ Description:
 > • One-tap quick log with amounts that adapt to your baby
 > • Formula, breast milk or mixed, in ml or oz
 > • Nursing sessions in minutes
+> • Diapers in one tap, sleep with a start and wake-up, plus tummy time, baths, medicine and temperature
+> • Hide the sections you don't use to keep the home screen simple
 > • Works offline and syncs when you're back online
 >
 > SHARE WITH YOUR FAMILY
@@ -48,7 +50,7 @@ Description:
 > • Twins and siblings each get their own card
 >
 > SEE THE BIGGER PICTURE
-> • Calendar of daily totals and every feed
+> • Calendar of daily totals with every feed, nap and diaper
 > • 7- and 30-day trends: ml per day, feeds per day, ml per feed
 > • WHO growth charts for weight, length and head circumference, with percentiles
 > • Corrected age for babies born early
@@ -82,6 +84,8 @@ Keywords (100 chars max):
 > • 一键快捷记录，常用奶量自动适配
 > • 配方奶、母乳、混合喂养，支持 ml 和 oz
 > • 亲喂按分钟记录
+> • 尿布一键记录，睡眠记录入睡和醒来，还可记趴趴时间、洗澡、用药和体温
+> • 不需要的板块可以隐藏，首页更简洁
 > • 离线可用，联网后自动同步
 >
 > 全家共享
@@ -91,7 +95,7 @@ Keywords (100 chars max):
 > • 双胞胎、多宝各有独立卡片
 >
 > 看清趋势
-> • 日历查看每天总量和每一顿
+> • 日历查看每天总量，以及每一顿奶、每次睡眠和尿布
 > • 7 天、30 天趋势：日奶量、日次数、每顿奶量
 > • 世卫组织生长曲线（体重、身长、头围）与百分位
 > • 早产宝宝自动使用矫正月龄
@@ -111,6 +115,26 @@ Keywords (100 chars max):
 
 > 喂奶,喂养记录,宝宝,新生儿,母乳,配方奶,奶量,生长曲线,百分位,育儿,双胞胎,亲喂,成长记录
 
+## What's New (1.0.1)
+
+English:
+
+> • Diapers, sleep and more: log a diaper in one tap, start a sleep and tap Wake when it ends, and keep tummy time, baths, medicine and temperature in the same place
+> • A simpler Today page: each baby's card shows the time since the last feed, diaper and sleep
+> • Choose what Today shows: hide the sections you don't use in Settings
+> • Records: every feed, nap and diaper on the calendar, with a 24-hour view of the day
+> • US units for growth: pounds and ounces, inches and °F
+> • Care records also save offline and sync when you're back online
+
+简体中文：
+
+> • 新增尿布、睡眠等记录：尿布一键记录，睡眠点一下开始、醒来点“醒了”，趴趴时间、洗澡、用药和体温也能记
+> • 更简洁的首页：每个宝宝的卡片显示距上次喂奶、换尿布和睡眠的时间
+> • 首页显示可自定义：在设置里隐藏不需要的板块
+> • 记录页：日历上能看到每一顿奶、每次睡眠和尿布，并有 24 小时作息视图
+> • 生长数据支持美制单位：磅和盎司、英寸、华氏度
+> • 日常记录离线也能保存，联网后自动同步
+
 ## Screenshots
 
 Files: `screens/appstore/` (git-ignored). iPhone 6.9" (1320 × 2868), six per language, in this order: Today, Growth chart, History calendar,
@@ -127,14 +151,14 @@ Data collected, all **linked to the user**, **not used for tracking**, purpose *
 |---|---|---|
 | Contact Info | Email Address | Sign-in |
 | Contact Info | Name | Display name shown to family members |
-| Health & Fitness | Health | Feeding records, growth measurements, gestational age |
+| Health & Fitness | Health | Feeding records, care records (sleep, diapers, medicine, temperature), growth measurements, gestational age |
 | User Content | Photos or Videos | Optional baby photos |
 | User Content | Other User Content | Notes, moments, baby name and birthday |
 | Identifiers | User ID | Account ID that links records to the family |
 | Sensitive Info | Sensitive Info | Gestational age at birth counts as childbirth information |
 
 Also collected, **not linked to the user**, not used for tracking, purpose App Functionality:
-**Location → Coarse Location**. Only after the user taps "Show local weather", the device sends
+**Location → Coarse Location**. Only after the user taps the "Weather" chip, the device sends
 coordinates rounded to about 1 km straight to the weather providers (Open-Meteo, BigDataCloud),
 without any account information. It never reaches our server.
 
@@ -155,12 +179,13 @@ Notes for the reviewer:
 > Feedbook is a shared baby feeding and growth log. The demo account belongs to a sample family with a four-month-old (Mia), two parents ("Sam" is you, "Alex" is the partner) and two weeks of data.
 >
 > Things to try:
-> 1. Today: tap a quick-log amount (e.g. +150) and Save. The "Since last feed" timer resets.
-> 2. Records: the calendar shows daily totals. Trends shows 7- and 30-day statistics.
-> 3. Growth → Growth chart: WHO percentile chart. Pinch to zoom or use the + / − buttons.
-> 4. Growth → Timeline: milestones, vaccines and checkups, plus saved moments.
-> 5. Family → Settings: language (English / 简体中文), units, CSV export, and Delete account (please don't delete the demo account).
+> 1. Today: tap one of the "+" amounts and Save. The Feed tile resets to "Just now".
+> 2. Today: tap the Diaper tile and pick Wet, Dirty, Wet + dirty or Dry; it saves in one tap. Tap the Sleep tile to start a sleep, then "Wake" to end it. "More" logs tummy time, a bath, medicine or a temperature.
+> 3. Records: the calendar shows daily totals and every record. Trends shows 7- and 30-day statistics.
+> 4. Growth → Growth chart: WHO percentile chart. Pinch to zoom or use the + / − buttons.
+> 5. Growth → Timeline: milestones, vaccines and checkups, plus saved moments.
+> 6. Family → Settings: language (English / 简体中文), units, what the Today page shows, CSV export, and Delete account (please don't delete the demo account).
 >
-> Sharing: a second account can join the same family with the code under Family → Family code. Location is only requested if you tap "Show local weather" on Today; it's optional.
+> Sharing: a second account can join the same family with the code under Family → Family code. Location is only requested if you tap the "Weather" chip on Today; it's optional.
 >
 > The app contains no ads, no in-app purchases and no third-party tracking. Health content is general reference information from CDC, AAP, WHO and China's National Disease Control and Prevention Administration, and the app states it is not medical advice.

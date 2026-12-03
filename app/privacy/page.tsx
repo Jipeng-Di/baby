@@ -2,7 +2,7 @@ import type {Metadata} from 'next';
 
 export const metadata: Metadata = {title: 'Feedbook · Privacy Policy / 隐私政策'};
 
-const UPDATED = '2026-11-16';
+const UPDATED = '2026-12-03';
 const h2 = 'pt-2 text-lg font-semibold';
 const list = 'list-disc space-y-1 pl-5';
 
@@ -24,7 +24,7 @@ export default function PrivacyPage() {
           </li>
           <li>
             <strong>你主动记录的内容</strong>
-            ：宝宝姓名、昵称、出生日期、性别、出生孕周、喂奶记录、生长测量、成长时刻及备注、你上传的照片。
+            ：宝宝姓名、昵称、出生日期、性别、出生孕周、喂奶记录、日常记录（睡眠、尿布、趴趴时间、洗澡、用药、体温）、生长测量、成长时刻及备注、你上传的照片。
           </li>
           <li>
             <strong>家庭成员信息</strong>：同一家庭内成员的显示名称，用于标注“记录人”。
@@ -46,7 +46,7 @@ export default function PrivacyPage() {
         <h2 className={h2}>你的权利</h2>
         <ul className={list}>
           <li>
-            <strong>导出</strong>：在设置里可随时把喂奶、生长和成长时刻记录导出为 CSV。
+            <strong>导出</strong>：在设置里可随时把喂奶、日常记录、生长和成长时刻记录导出为 CSV。
           </li>
           <li>
             <strong>删除</strong>
@@ -78,7 +78,8 @@ export default function PrivacyPage() {
           </li>
           <li>
             <strong>What you log</strong>: baby name, nickname, date of birth, sex, gestational age, feedings,
-            growth measurements, moments and notes, and photos you upload.
+            care records (sleep, diapers, tummy time, baths, medicine, temperature), growth measurements,
+            moments and notes, and photos you upload.
           </li>
           <li>
             <strong>Family members</strong>: display names of people in the same family, used to show who
@@ -105,8 +106,8 @@ export default function PrivacyPage() {
         <h2 className={h2}>Your choices</h2>
         <ul className={list}>
           <li>
-            <strong>Export</strong>: feedings, growth records and moments can be exported as CSV from Settings
-            at any time.
+            <strong>Export</strong>: feedings, care records, growth records and moments can be exported as CSV
+            from Settings at any time.
           </li>
           <li>
             <strong>Delete</strong>: delete your account under Settings → Account. Your account, any family

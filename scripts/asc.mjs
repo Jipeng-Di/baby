@@ -9,6 +9,8 @@
 //   listing      version text for en-US and zh-Hans, copyright
 //   screenshots  replace the 6.9" iPhone screenshots with screens/appstore/{en,zh}-*.png
 //   pricing      free, available everywhere except mainland China (needs an ICP filing)
+//   release      for an update: create the version if needed, set What's New and the description
+//                (leaves keywords, name and subtitle as they are in App Store Connect)
 //   review       App Review contact + demo account + notes
 //   build        attach the newest processed build of this version
 //   submit       create a review submission and submit it
@@ -20,7 +22,7 @@ import {createHash, createPrivateKey, sign} from 'node:crypto';
 import {readFileSync, readdirSync, statSync} from 'node:fs';
 
 const BUNDLE_ID = 'com.jipengdi.feedbook';
-const VERSION = '1.0.0';
+const VERSION = process.env.ASC_VERSION || '1.0.1';
 const SITE = 'https://baby-feeding-three.vercel.app';
 const env = name => {
   const v = process.env[name];
@@ -53,6 +55,7 @@ const locales = {
     description: quote('## Description (English)', 'Description:'),
     keywords: quote('## Description (English)', 'Keywords'),
     shots: 'en',
+    whatsNew: quote("## What's New", 'English'),
   },
   'zh-Hans': {
     name: 'Feedbook 宝宝喂奶记录',
@@ -61,6 +64,7 @@ const locales = {
     description: quote('## Description (简体中文)', '描述'),
     keywords: quote('## Description (简体中文)', '关键词'),
     shots: 'zh',
+    whatsNew: quote("## What's New", '简体中文'),
   },
 };
 const reviewNotes = quote('## App Review information', 'Notes for the reviewer');
@@ -263,6 +267,36 @@ async function listing() {
   }
 }
 
+async function release() {
+  const {data} = await get(`/v1/apps/${app.id}/appStoreVersions?filter[platform]=IOS&limit=10`);
+  let v = data.find(x => x.attributes.versionString === VERSION);
+  if (!v) {
+    v = (
+      await api('POST', '/v1/appStoreVersions', {
+        data: {
+          type: 'appStoreVersions',
+          attributes: {platform: 'IOS', versionString: VERSION},
+          relationships: {app: rel('apps', app.id)},
+        },
+      })
+    ).data;
+    console.log(`  created version ${VERSION}`);
+  }
+  const existing = (await get(`/v1/appStoreVersions/${v.id}/appStoreVersionLocalizations`)).data;
+  for (const [locale, t] of Object.entries(locales)) {
+    const found = existing.find(l => l.attributes.locale === locale);
+    if (!found) throw new Error(`Version ${VERSION} has no ${locale} localization; run "listing" first`);
+    await api('PATCH', `/v1/appStoreVersionLocalizations/${found.id}`, {
+      data: {
+        type: 'appStoreVersionLocalizations',
+        id: found.id,
+        attributes: {whatsNew: t.whatsNew, description: t.description},
+      },
+    });
+    console.log(`  ${locale}: what's new and description set`);
+  }
+}
+
 async function screenshots() {
   const v = await editableVersion();
   const locs = (await get(`/v1/appStoreVersions/${v.id}/appStoreVersionLocalizations`)).data;
@@ -455,7 +489,7 @@ async function submit() {
   console.log('  submitted for review');
 }
 
-const steps = {status, info, listing, screenshots, pricing, review, build, submit};
+const steps = {status, info, listing, release, screenshots, pricing, review, build, submit};
 const step = process.argv[2] ?? 'status';
 const run = step === 'all' ? ['info', 'listing', 'screenshots', 'pricing', 'review', 'build'] : [step];
 for (const s of run) {
