@@ -1007,6 +1007,22 @@ export default function App({page, inviteCode}: {page: Page; inviteCode?: string
       setDiaperBaby(null);
     });
   }
+  /** One tap on "Start sleep": a sleep that begins now and runs until "Wake". */
+  async function startSleepNow(baby: Baby) {
+    if (!user || !familyId) return;
+    await action(() =>
+      writeEvent('insert', crypto.randomUUID(), {
+        baby_id: baby.id,
+        family_id: familyId,
+        kind: 'sleep',
+        started_at: new Date().toISOString(),
+        ended_at: null,
+        diaper: null,
+        temperature_c: null,
+        note: null,
+      }),
+    );
+  }
   /** Ends a running sleep now. */
   async function wakeUp(item: BabyEvent) {
     await action(() =>
@@ -1368,6 +1384,8 @@ export default function App({page, inviteCode}: {page: Page; inviteCode?: string
                   setError('');
                   setDiaperBaby(baby);
                 }}
+                onLogDiaper={saveQuickDiaper}
+                onStartSleep={startSleepNow}
                 onEditEvent={editEvent}
                 onWakeUp={wakeUp}
                 onAddBaby={() => router.push('/family')}
