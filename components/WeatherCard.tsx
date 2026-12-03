@@ -1,5 +1,5 @@
 'use client';
-import {useCallback, useEffect, useRef, useState} from 'react';
+import {useCallback, useEffect, useRef, useState, type ReactNode} from 'react';
 import {readJson, writeJson} from '@/lib/storage';
 import {currentPosition, LocationDenied, withTimeout} from '@/lib/native';
 import {getLang, tr, useLang} from '@/lib/i18n';
@@ -12,6 +12,7 @@ import {
   CloudRain,
   CloudSnow,
   CloudSun,
+  ChevronDown,
   Droplets,
   LoaderCircle,
   MapPin,
@@ -105,7 +106,12 @@ async function load(): Promise<Weather> {
   };
 }
 
-export default function WeatherCard({now}: {now: number}) {
+/**
+ * Weather for the Today header: a small chip (icon, temperature) and the full card it opens.
+ * With `enabled` false nothing is fetched and both are null.
+ */
+export function useWeather(now: number, enabled: boolean): {chip: ReactNode; panel: ReactNode} {
+  const [open, setOpen] = useState(false);
   const [weather, setWeather] = useState<Weather | null>(null);
   const [status, setStatus] = useState<Status>('idle');
   const [fahrenheit, setFahrenheit] = useState(false);
@@ -129,6 +135,7 @@ export default function WeatherCard({now}: {now: number}) {
   }, []);
 
   useEffect(() => {
+    if (!enabled) return;
     const cached = readJson<Weather>(CACHE_KEY);
     if (cached) {
       setWeather(cached);
@@ -137,11 +144,11 @@ export default function WeatherCard({now}: {now: number}) {
     setFahrenheit(readJson<boolean>(UNIT_KEY) === true);
     if (readJson<boolean>(ENABLED_KEY) && (!cached || Date.now() - cached.fetchedAt > FRESH_MS))
       void refresh();
-  }, [refresh]);
+  }, [refresh, enabled]);
 
   // `now` ticks every 30s from the parent; refetch once the cached reading is stale.
   useEffect(() => {
-    if (status === 'loading' || !weather || readJson<boolean>(ENABLED_KEY) !== true) return;
+    if (!enabled || status === 'loading' || !weather || readJson<boolean>(ENABLED_KEY) !== true) return;
     // Retry at most every 5 minutes so an offline phone doesn't hammer the API.
     if (
       now - weather.fetchedAt > FRESH_MS &&
@@ -149,7 +156,7 @@ export default function WeatherCard({now}: {now: number}) {
       document.visibilityState === 'visible'
     )
       void refresh();
-  }, [now, weather, status, refresh]);
+  }, [now, weather, status, refresh, enabled]);
 
   // The city name comes back in the requested language, so refetch after switching languages.
   useEffect(() => {
@@ -170,18 +177,44 @@ export default function WeatherCard({now}: {now: number}) {
       return !f;
     });
   };
-  if (!weather && status === 'idle')
-    return (
+  if (!enabled) return {chip: null, panel: null};
+  const chipClass =
+    'flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-(--line) bg-(--surface)/70 px-3 text-[13px] font-semibold text-(--ink-2) transition active:scale-[.97]';
+  const now_ = weather ? describe(weather.code, weather.isDay) : null;
+  const chip =
+    weather && now_ ? (
       <button
         type="button"
-        onClick={() => void refresh()}
-        className="flex min-h-10 items-center gap-2 self-start rounded-full border border-(--line) bg-(--surface)/70 px-3.5 text-sm font-semibold text-(--brand)"
+        className={chipClass}
+        aria-expanded={open}
+        aria-label={tr(
+          `天气：${now_.text}，${deg(weather.temp)} 度。点按${open ? '收起' : '展开'}详情`,
+          `Weather: ${now_.text}, ${deg(weather.temp)} degrees. Tap to ${open ? 'hide' : 'show'} details`,
+        )}
+        onClick={() => setOpen(o => !o)}
       >
-        <MapPin size={16} />
-        {tr('显示当地天气', 'Show local weather')}
+        <now_.Icon size={16} strokeWidth={1.8} className="shrink-0 text-(--brand)" />
+        <span className="text-(--ink)">{deg(weather.temp)}°</span>
+        <ChevronDown
+          size={14}
+          className={`shrink-0 text-(--soft) transition-transform ${open ? 'rotate-180' : ''}`}
+        />
+      </button>
+    ) : (
+      <button
+        type="button"
+        className={`${chipClass} text-(--brand)!`}
+        onClick={() => {
+          setOpen(true);
+          if (status !== 'loading') void refresh();
+        }}
+      >
+        {status === 'loading' ? <LoaderCircle size={15} className="animate-spin" /> : <MapPin size={15} />}
+        {tr('天气', 'Weather')}
       </button>
     );
-  return (
+  if (!open || (!weather && status === 'idle')) return {chip, panel: null};
+  const panel = (
     <section
       className="relative overflow-hidden rounded-[22px] border border-(--rim)/90 bg-gradient-to-br from-(--brand-pale) via-(--surface-2) to-(--warm-pale) px-3.5 py-2.5 shadow-[0_14px_34px_rgba(31,67,52,.08)]"
       aria-label={tr('今日天气', 'Today’s weather')}
@@ -270,7 +303,10 @@ export default function WeatherCard({now}: {now: number}) {
                 style={{gridTemplateColumns: `repeat(${stats.length}, minmax(0, 1fr))`}}
               >
                 {stats.map(([StatIcon, value, label]) => (
-                  <div key={label} className="flex flex-col-reverse rounded-xl bg-(--surface)/55 px-1 py-1 text-center">
+                  <div
+                    key={label}
+                    className="flex flex-col-reverse rounded-xl bg-(--surface)/55 px-1 py-1 text-center"
+                  >
                     <dt className="text-[10px] leading-tight text-(--soft)">{label}</dt>
                     <dd className="flex items-center justify-center gap-1 text-xs font-semibold text-(--ink-2)">
                       <StatIcon size={11} className="shrink-0 text-(--soft)" />
@@ -324,4 +360,5 @@ export default function WeatherCard({now}: {now: number}) {
       )}
     </section>
   );
+  return {chip, panel};
 }

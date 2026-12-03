@@ -1,7 +1,7 @@
 'use client';
 import type {Dispatch, SetStateAction} from 'react';
 import {X} from 'lucide-react';
-import {babyName, type Baby, type BabyEvent} from '@/lib/types';
+import {babyName, type Baby, type BabyEvent, type DiaperType, type EventKind} from '@/lib/types';
 import {tr} from '@/lib/i18n';
 import {diaperLabel, diaperTypes, eventKinds, eventLabel, type EventForm} from '@/lib/events';
 import {temperatureUnit, useGrowthUnit} from '@/lib/growth-units';
@@ -14,6 +14,8 @@ type Props = {
   setForm: Dispatch<SetStateAction<EventForm | null>>;
   /** The event being edited, or undefined for a new one. */
   editing: BabyEvent | undefined;
+  /** Types offered in the picker; all of them when omitted, and no picker for a single one. */
+  kinds?: EventKind[];
   babies: Baby[];
   busy: boolean;
   error: string;
@@ -30,6 +32,7 @@ export default function EventSheet({
   form,
   setForm,
   editing,
+  kinds = eventKinds,
   babies,
   busy,
   error,
@@ -84,9 +87,9 @@ export default function EventSheet({
         </div>
         {error && <Alert text={error} />}
         <div className="mt-5 space-y-5">
-          {!editing && (
+          {!editing && kinds.length > 1 && (
             <div className="grid grid-cols-3 gap-2" role="group" aria-label={tr('记录类型', 'Record type')}>
-              {eventKinds.map(k => (
+              {kinds.map(k => (
                 <button
                   key={k}
                   type="button"
@@ -149,7 +152,7 @@ export default function EventSheet({
           {kind === 'diaper' && (
             <fieldset>
               <legend className="mb-2 text-sm font-medium">{tr('尿布情况', 'What was in it')}</legend>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 {diaperTypes.map(t => (
                   <button
                     key={t}
@@ -253,6 +256,84 @@ export default function EventSheet({
             {tr('删除这条记录', 'Delete this record')}
           </button>
         )}
+      </div>
+    </div>
+  );
+}
+
+/** The quick way to log a diaper: four big choices, saved for right now with one tap. */
+export function DiaperQuickSheet({
+  baby,
+  busy,
+  error,
+  onPick,
+  onMore,
+  onClose,
+}: {
+  baby: Baby;
+  busy: boolean;
+  error: string;
+  onPick: (type: DiaperType) => void;
+  /** Opens the full sheet, to set another time or add a note. */
+  onMore: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <div
+      className="fixed inset-0 z-30 flex items-end justify-center bg-[#10231b]/40"
+      onMouseDown={e => {
+        if (e.target === e.currentTarget && !busy) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={tr('记录尿布', 'Log diaper')}
+        className="safe-bottom w-full max-w-lg rounded-t-[32px] bg-(--surface-2) p-5 shadow-2xl"
+      >
+        <div className="mx-auto mb-4 h-1.5 w-12 rounded-full bg-(--line)" />
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <EventBadge kind="diaper" size={44} />
+            <div className="min-w-0">
+              <p className="truncate text-sm text-(--brand)">{babyName(baby)}</p>
+              <h2 className="text-2xl font-semibold">{tr('尿布', 'Diaper')}</h2>
+            </div>
+          </div>
+          <button
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-(--chip)"
+            aria-label={tr('关闭', 'Close')}
+            onClick={onClose}
+            disabled={busy}
+          >
+            <X size={20} />
+          </button>
+        </div>
+        {error && <Alert text={error} />}
+        <div className="mt-5 grid grid-cols-2 gap-2.5">
+          {diaperTypes.map(t => (
+            <button
+              key={t}
+              type="button"
+              disabled={busy}
+              className="min-h-16 rounded-2xl border border-(--warm-line) bg-(--warm-pale) text-[17px] font-semibold text-(--warm-ink) transition active:scale-[.97] disabled:opacity-60"
+              onClick={() => onPick(t)}
+            >
+              {diaperLabel[t]()}
+            </button>
+          ))}
+        </div>
+        <p className="mt-3 text-center text-xs text-(--soft)">
+          {tr('点一下即保存为现在。', 'One tap saves it for right now.')}
+        </p>
+        <button
+          type="button"
+          className="mt-1 min-h-11 w-full text-sm font-semibold text-(--brand)"
+          disabled={busy}
+          onClick={onMore}
+        >
+          {tr('改时间或加备注', 'Set another time or add a note')}
+        </button>
       </div>
     </div>
   );

@@ -1,8 +1,8 @@
 import {fromDisplay, getUnit, toDisplay} from './units';
 import type {Feeding} from './types';
 
-// Up to six one-tap amounts (in ml): the most frequent recent ones, padded with common defaults, in ascending order.
-export function quickAmountsFor(feedings: Feeding[], babyId: string) {
+// Up to `limit` one-tap amounts (in ml): the most frequent recent ones, padded with common defaults, in ascending order.
+export function quickAmountsFor(feedings: Feeding[], babyId: string, limit = 6) {
   const recent = feedings
     .filter(
       (item): item is Feeding & {amount_ml: number} => item.baby_id === babyId && item.amount_ml !== null,
@@ -18,13 +18,13 @@ export function quickAmountsFor(feedings: Feeding[], babyId: string) {
   });
   const picked = [...stats.entries()]
     .sort((a, b) => b[1].count - a[1].count || a[1].recentIndex - b[1].recentIndex)
-    .slice(0, 6)
+    .slice(0, limit)
     .map(([amount]) => amount);
   const defaults = (getUnit() === 'oz' ? [2, 3, 4, 5, 6, 7, 8] : [60, 90, 120, 150, 180, 210, 240]).map(
     fromDisplay,
   );
   for (const amount of defaults) {
-    if (picked.length >= 6) break;
+    if (picked.length >= limit) break;
     if (!picked.includes(amount)) picked.push(amount);
   }
   return picked.sort((a, b) => a - b);

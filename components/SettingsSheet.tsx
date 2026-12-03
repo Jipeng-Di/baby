@@ -6,6 +6,7 @@ import {
   ChevronDown,
   Download,
   Languages,
+  LayoutDashboard,
   LogOut,
   Milk,
   Ruler,
@@ -17,6 +18,15 @@ import {languages, setLang, tr, useLang} from '@/lib/i18n';
 import {setUnit, useUnit, volumeUnits} from '@/lib/units';
 import {regions, setRegion, useRegion} from '@/lib/region';
 import {growthUnits, setGrowthUnit, useGrowthUnit} from '@/lib/growth-units';
+import {
+  TEMP_DAYS,
+  daysLeft,
+  moduleOn,
+  setHomePrefs,
+  temporaryUntil,
+  useHomePrefs,
+  type ModuleState,
+} from '@/lib/home-prefs';
 
 const SITE = 'https://baby-feeding-three.vercel.app';
 
@@ -110,6 +120,88 @@ function Preference<T extends string>({
   );
 }
 
+/** Show, hide, or show for a few days: for the sections a family only tracks some of the time. */
+function ModuleRow({
+  label,
+  detail,
+  state,
+  now,
+  onChange,
+}: {
+  label: string;
+  detail: string;
+  state: ModuleState;
+  now: number;
+  onChange: (next: ModuleState) => void;
+}) {
+  const left = daysLeft(state, now);
+  const value = left ? 'temp' : moduleOn(state, now) ? 'on' : 'off';
+  const options = [
+    ['on', tr('显示', 'Show')],
+    ['off', tr('隐藏', 'Hide')],
+    [
+      'temp',
+      left
+        ? tr(`临时 · 剩 ${left} 天`, `${left} d left`)
+        : tr(`临时 ${TEMP_DAYS} 天`, `For ${TEMP_DAYS} days`),
+    ],
+  ] as const;
+  return (
+    <div className="border-b border-(--line)/60 py-2.5 last:border-0">
+      <p className="text-sm font-medium">{label}</p>
+      <p className="text-xs text-(--soft)">{detail}</p>
+      <div className="mt-2 flex rounded-xl bg-(--chip) p-1" role="radiogroup" aria-label={label}>
+        {options.map(([key, text]) => (
+          <button
+            key={key}
+            type="button"
+            role="radio"
+            aria-checked={value === key}
+            className={`min-h-9 flex-1 rounded-lg px-1 text-xs font-semibold transition ${value === key ? 'bg-(--paper) text-(--brand) shadow-sm' : 'text-(--muted)'}`}
+            onClick={() => onChange(key === 'temp' ? temporaryUntil(Date.now()) : key)}
+          >
+            {text}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+function SwitchRow({
+  label,
+  detail,
+  on,
+  onChange,
+}: {
+  label: string;
+  detail: string;
+  on: boolean;
+  onChange: (next: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      className="flex min-h-14 w-full items-center gap-3 border-b border-(--line)/60 py-2 text-left last:border-0"
+      onClick={() => onChange(!on)}
+    >
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-medium">{label}</span>
+        <span className="block text-xs text-(--soft)">{detail}</span>
+      </span>
+      <span
+        aria-hidden
+        className={`flex h-7 w-12 shrink-0 items-center rounded-full p-0.5 transition ${on ? 'bg-(--brand-solid)' : 'bg-(--line-strong)'}`}
+      >
+        <span
+          className={`h-6 w-6 rounded-full bg-white shadow transition-transform ${on ? 'translate-x-5' : ''}`}
+        />
+      </span>
+    </button>
+  );
+}
+
 /** Settings sheet: per-device preferences, CSV export and sign-out. */
 export default function SettingsSheet({
   email,
@@ -138,7 +230,15 @@ export default function SettingsSheet({
   const unit = useUnit();
   const region = useRegion();
   const growthUnit = useGrowthUnit();
-  type Section = 'lang' | 'unit' | 'growth' | 'region' | 'export';
+  const home = useHomePrefs();
+  const [now] = useState(() => Date.now());
+  const hidden =
+    Number(!moduleOn(home.diaper, now)) +
+    Number(!moduleOn(home.sleep, now)) +
+    Number(!home.other) +
+    Number(!home.stats) +
+    Number(!home.weather);
+  type Section = 'lang' | 'unit' | 'growth' | 'region' | 'home' | 'export';
   const [open, setOpen] = useState<Section | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const toggle = (key: Section) => () => setOpen(current => (current === key ? null : key));
@@ -147,7 +247,12 @@ export default function SettingsSheet({
     [tr('生长记录', 'Growth records'), onExportGrowth],
     [tr('成长时刻（里程碑、疫苗、体检）', 'Moments (milestones, vaccines, checkups)'), onExportMoments],
     ...(onExportEvents
-      ? [[tr('日常记录（睡眠、尿布等）', 'Care log (sleep, diapers and more)'), onExportEvents] as [string, () => Promise<void>]]
+      ? [
+          [tr('日常记录（睡眠、尿布等）', 'Care log (sleep, diapers and more)'), onExportEvents] as [
+            string,
+            () => Promise<void>,
+          ],
+        ]
       : []),
   ];
   return (
@@ -232,6 +337,71 @@ export default function SettingsSheet({
             onToggle={toggle('region')}
             onChange={setRegion}
           />
+        </div>
+
+        <h3 className="mt-6 mb-2 text-sm font-semibold text-(--muted)">{tr('首页', 'Today page')}</h3>
+        <div className="overflow-hidden rounded-2xl border border-(--line) bg-(--surface)">
+          <Fold
+            icon={LayoutDashboard}
+            label={tr('首页显示', 'What Today shows')}
+            summary={hidden ? tr(`已隐藏 ${hidden} 项`, `${hidden} hidden`) : tr('全部显示', 'Everything')}
+            open={open === 'home'}
+            onToggle={toggle('home')}
+          >
+            <div className="rounded-xl bg-(--surface-2) px-3">
+              <div className="flex min-h-12 items-center justify-between gap-3 border-b border-(--line)/60 text-sm">
+                <span className="font-medium">{tr('喂奶', 'Feeding')}</span>
+                <span className="text-xs text-(--soft)">{tr('始终显示', 'Always shown')}</span>
+              </div>
+              <ModuleRow
+                label={tr('尿布', 'Diapers')}
+                detail={tr('上次换尿布和一键记录', 'Last change and one-tap logging')}
+                state={home.diaper}
+                now={now}
+                onChange={diaper => setHomePrefs({diaper})}
+              />
+              <ModuleRow
+                label={tr('睡眠', 'Sleep')}
+                detail={tr('醒着或睡着多久，开始睡和醒了', 'How long awake or asleep, start and wake up')}
+                state={home.sleep}
+                now={now}
+                onChange={sleep => setHomePrefs({sleep})}
+              />
+              <SwitchRow
+                label={tr('其他记录', 'Other records')}
+                detail={tr('趴趴时间、洗澡、用药、体温', 'Tummy time, bath, medicine, temperature')}
+                on={home.other}
+                onChange={other => setHomePrefs({other})}
+              />
+              <SwitchRow
+                label={tr('今日统计', 'Today’s totals')}
+                detail={tr(
+                  '总奶量、次数等数字。关闭后首页只显示“上次”',
+                  'Amounts and counts. Off shows only “last time”',
+                )}
+                on={home.stats}
+                onChange={stats => setHomePrefs({stats})}
+              />
+              <SwitchRow
+                label={tr('天气', 'Weather')}
+                detail={tr('标题旁的天气小标签', 'The small weather chip next to the title')}
+                on={home.weather}
+                onChange={weather => setHomePrefs({weather})}
+              />
+              <SwitchRow
+                label={tr('喂奶间隔提醒色', 'Feeding gap color')}
+                detail={tr('距上次喂奶满 3 小时后变成橙色', 'Turns orange 3 hours after the last feed')}
+                on={home.gapAlert}
+                onChange={gapAlert => setHomePrefs({gapAlert})}
+              />
+            </div>
+            <p className="mt-2 text-xs leading-relaxed text-(--soft)">
+              {tr(
+                `只对这台设备生效。隐藏的板块不会删除数据，家人记的内容仍在“记录”页。“临时 ${TEMP_DAYS} 天”到期后会自动收起。`,
+                `Applies to this device only. Hiding a section deletes nothing: family members’ entries still appear under Records. “For ${TEMP_DAYS} days” folds away by itself afterwards.`,
+              )}
+            </p>
+          </Fold>
         </div>
 
         <h3 className="mt-6 mb-2 text-sm font-semibold text-(--muted)">{tr('数据', 'Data')}</h3>

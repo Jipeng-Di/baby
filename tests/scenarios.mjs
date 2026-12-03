@@ -234,10 +234,10 @@ await scenario('1 Emily: sign in, create family, add newborn, quick log', async 
   ).trim();
   if (familyCodes.emily.length !== 10) throw new Error('family code not shown');
   await tab(page, 'Today');
-  await page.getByText('No feedings yet').waitFor();
+  await page.getByRole('button', {name: /^Feed: nothing yet/}).waitFor();
   await quickLog(page, 60);
-  await page.getByText('Since last feed').waitFor();
-  await page.getByText(/Today’s total/).waitFor();
+  await page.getByRole('button', {name: /^Feed: .*60 ml/}).waitFor();
+  await page.getByRole('button', {name: /^Today · 60 ml · 1 feeds/}).waitFor();
   await shot('emily-today');
 });
 
@@ -249,7 +249,7 @@ await scenario('2 James: joins with the family code and sees Noah’s feed', asy
   await waitUrl(page, /\/today/, {timeout: 30000});
   await page.waitForTimeout(1500);
   await page.getByText('Noah').first().waitFor();
-  await page.getByText(/by Emily/).waitFor();
+  await page.getByText(/60 ml · Emily/).waitFor();
   await quickLog(page, 90);
   await tab(page, 'Family');
   await page.getByText('James', {exact: true}).waitFor();
@@ -273,14 +273,14 @@ await scenario('3 李婷: twins, Chinese UI, per-baby history', async ({page, sh
   await page.getByRole('dialog').waitFor({state: 'hidden'});
   await page.getByRole('tab', {name: /团子/}).click();
   await page.waitForTimeout(600);
-  await page.getByRole('tabpanel', {name: /团子/}).getByRole('button', {name: '记录 150 ml'}).click();
+  await page.getByRole('tabpanel', {name: /团子/}).getByRole('button', {name: '记录 90 ml'}).click();
   await page.getByRole('dialog').getByRole('button', {name: '保存记录'}).click();
   await page.getByRole('dialog').waitFor({state: 'hidden'});
   await shot('liting-today-zh');
   await tab(page, '记录');
   await page.getByText('当天记录').waitFor();
   await page.getByRole('button', {name: /团子/}).click();
-  await page.getByText('150').first().waitFor();
+  await page.getByText('90').first().waitFor();
   await shot('liting-history-zh');
 });
 
@@ -289,7 +289,7 @@ await scenario('4 Sofia: breastfeeding minutes and mixed feeds', async ({page, s
   await createFamily(page, 'Casa Sofia');
   await addBaby(page, {name: 'Luca', birthday: ago(45), sex: 'male'});
   await tab(page, 'Today');
-  await page.getByRole('button', {name: /Enter amount or time/}).click();
+  await page.getByRole('button', {name: /Enter amount or nursing time/}).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', {name: 'Breast milk'}).click();
   await dialog.getByLabel('Nursing time (minutes)').fill('18');
@@ -299,13 +299,13 @@ await scenario('4 Sofia: breastfeeding minutes and mixed feeds', async ({page, s
     .getByText(/18 min/)
     .first()
     .waitFor();
-  await page.getByRole('button', {name: /Enter amount or time/}).click();
+  await page.getByRole('button', {name: /Enter amount or nursing time/}).click();
   await dialog.getByRole('button', {name: 'Mixed'}).click();
   await dialog.getByRole('button', {name: 'ml'}).click();
   await dialog.getByLabel('Amount (ml)').fill('40');
   await dialog.getByRole('button', {name: /^Save$/}).click();
   await dialog.waitFor({state: 'hidden'});
-  await page.getByText(/plus nursing/).waitFor();
+  await page.getByRole('button', {name: /^Today · 40 ml · nursing 18 min · 2 feeds/}).waitFor();
   await shot('sofia-today');
 });
 
@@ -412,7 +412,7 @@ await scenario('8 Hannah: ounces and the Chinese guide region', async ({page, sh
   await shot('hannah-settings');
   await page.getByRole('button', {name: 'Close'}).click();
   await tab(page, 'Today');
-  await page.getByText(/Quick log · oz/).waitFor();
+  await page.getByRole('group', {name: /Quick feed · oz/}).waitFor();
   await page.getByRole('button', {name: 'Log 3 oz'}).click();
   await page
     .getByRole('dialog')
@@ -437,9 +437,9 @@ await scenario('9 Chen: logs offline, syncs when back, exports CSV', async ({pag
   await createFamily(page, 'Chen family');
   await addBaby(page, {name: 'Kai', birthday: ago(200), sex: 'male'});
   await tab(page, 'Today');
-  await quickLog(page, 150);
+  await quickLog(page, 120);
   await context.setOffline(true);
-  await page.getByRole('button', {name: 'Log 180 ml'}).click();
+  await page.getByRole('button', {name: 'Log 90 ml'}).click();
   await page
     .getByRole('dialog')
     .getByRole('button', {name: /^Save$/})
@@ -448,7 +448,7 @@ await scenario('9 Chen: logs offline, syncs when back, exports CSV', async ({pag
   await shot('chen-offline-pending');
   await context.setOffline(false);
   await page.getByText(/waiting to sync/).waitFor({state: 'hidden', timeout: 40000});
-  await page.getByText(/Feeds today/).waitFor();
+  await page.getByRole('button', {name: /^Today · 210 ml · 2 feeds/}).waitFor();
   await openSettings(page);
   await page.getByRole('button', {name: /Export data/}).click();
   const [download] = await Promise.all([

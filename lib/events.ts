@@ -14,11 +14,12 @@ export const eventLabel: Record<EventKind, () => string> = {
   medicine: () => tr('用药', 'Medicine'),
   temperature: () => tr('体温', 'Temperature'),
 };
-export const diaperTypes: DiaperType[] = ['wet', 'dirty', 'both'];
+export const diaperTypes: DiaperType[] = ['wet', 'dirty', 'both', 'dry'];
 export const diaperLabel: Record<DiaperType, () => string> = {
   wet: () => tr('尿', 'Wet'),
   dirty: () => tr('便', 'Dirty'),
   both: () => tr('尿 + 便', 'Wet + dirty'),
+  dry: () => tr('干净', 'Dry'),
 };
 
 const ms = (iso: string) => new Date(iso).getTime();
@@ -52,6 +53,14 @@ export function durationText(minutes: number) {
   const rest = m % 60;
   if (!h) return tr(`${rest} 分钟`, `${rest} min`);
   return rest ? tr(`${h} 小时 ${rest} 分`, `${h} h ${rest} min`) : tr(`${h} 小时`, `${h} h`);
+}
+/** Compact form for tight tiles: "52 分钟", "3 小时 8 分", "1 天 3 小时" / "52m", "3h 8m", "1d 3h". */
+export function shortDuration(minutes: number) {
+  const m = Math.max(0, Math.floor(minutes));
+  const h = Math.floor(m / 60);
+  if (h >= 24) return tr(`${Math.floor(h / 24)}天${h % 24}小时`, `${Math.floor(h / 24)}d ${h % 24}h`);
+  if (!h) return tr(`${m}分钟`, `${m}m`);
+  return tr(`${h}小时${m % 60}分`, `${h}h ${m % 60}m`);
 }
 /** The open sleep, if the baby is asleep right now. */
 export const openSleep = (events: BabyEvent[], babyId: string) =>
@@ -109,8 +118,8 @@ export function summarize(events: BabyEvent[], from: number, to: number, now: nu
     if (t < from || t >= to) continue;
     if (e.kind === 'diaper') {
       s.diapers++;
-      if (e.diaper !== 'dirty') s.wet++;
-      if (e.diaper !== 'wet') s.dirty++;
+      if (e.diaper === 'wet' || e.diaper === 'both') s.wet++;
+      if (e.diaper === 'dirty' || e.diaper === 'both') s.dirty++;
     } else s.other++;
   }
   return s;
@@ -165,7 +174,7 @@ export function parseEventForm(form: EventForm, activeBabyIds: string[]) {
     ended = new Date(Math.min(started.getTime() + minutes * 60000, Date.now()));
   }
   if (form.kind === 'diaper' && !form.diaper)
-    throw new Error(tr('请选择尿布情况。', 'Choose wet, dirty or both.'));
+    throw new Error(tr('请选择尿布情况。', 'Choose what was in the diaper.'));
   let temperature: number | null = null;
   if (form.kind === 'temperature') {
     const typed = Number(form.temperature.trim());

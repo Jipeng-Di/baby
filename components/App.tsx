@@ -13,6 +13,7 @@ import {
   type FeedingType,
   type GrowthMeasurement,
   type BabyEvent,
+  type DiaperType,
   type EventKind,
   type Member,
   type Moment,
@@ -33,7 +34,17 @@ import {
 import {getError} from '@/lib/errors';
 import {byNewest, fetchFeedings, parseFeedForm, time, windowStart, type FeedForm} from '@/lib/feedings';
 import {parseBabyForm, type BabyForm} from '@/lib/baby-form';
-import {isNetworkError, mergePending, pendingRow, type OutboxOp} from '@/lib/outbox';
+import {
+  isNetworkError,
+  mergePending,
+  mergePendingEvents,
+  pendingEventRow,
+  pendingRow,
+  type EventOp,
+  type EventPayload,
+  type FeedingOp,
+  type OutboxOp,
+} from '@/lib/outbox';
 import {useOutbox} from '@/lib/use-outbox';
 import {useFamilyRealtime} from '@/lib/use-realtime';
 import {readLocal, writeLocal} from '@/lib/storage';
@@ -50,7 +61,7 @@ import HistoryCalendar from './HistoryCalendar';
 import TodayView from './TodayView';
 import TrendView from './TrendView';
 import FeedSheet from './FeedSheet';
-import EventSheet from './EventSheet';
+import EventSheet, {DiaperQuickSheet} from './EventSheet';
 import SettingsSheet from './SettingsSheet';
 import FamilyPage from './FamilyPage';
 import Onboarding from './Onboarding';
@@ -97,6 +108,9 @@ export default function App({page, inviteCode}: {page: Page; inviteCode?: string
   const [eventsUnavailable, setEventsUnavailable] = useState(false);
   const [eventForm, setEventForm] = useState<EventForm | null>(null);
   const [eventEditing, setEventEditing] = useState<string | null>(null);
+  // Which types the event sheet offers; the Today tiles open it for one kind only.
+  const [eventKindsShown, setEventKindsShown] = useState<EventKind[] | undefined>();
+  const [diaperBaby, setDiaperBaby] = useState<Baby | null>(null);
   // Signed URLs for moment photos, by storage path.
   const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
   // True until the baby_moments migration has been run on this database.
@@ -159,6 +173,15 @@ export default function App({page, inviteCode}: {page: Page; inviteCode?: string
     [],
   );
   const dropEvent = useCallback((id: string) => setEvents(list => list.filter(e => e.id !== id)), []);
+  // A queued care event the server refused: a new one disappears, an edit goes back to the server's copy.
+  const reloadEvents = useRef<() => void>(() => {});
+  const rejectedEvent = useCallback(
+    (op: OutboxOp) => {
+      if (op.kind === 'insert') dropEvent(op.id);
+      else reloadEvents.current();
+    },
+    [dropEvent],
+  );
   const {
     pendingOps,
     queueOp,
@@ -171,6 +194,8 @@ export default function App({page, inviteCode}: {page: Page; inviteCode?: string
     loaded: !!loadedFamilyId && loadedFamilyId === familyId,
     tick: now,
     onSynced: upsertFeeding,
+    onSyncedEvent: upsertEvent,
+    onRejectedEvent: rejectedEvent,
     onError: setError,
   });
 
@@ -311,10 +336,10 @@ export default function App({page, inviteCode}: {page: Page; inviteCode?: string
         const rows = await fetchEvents(familyId, since);
         setEventsUnavailable(false);
         setEvents(list =>
-          [
-            ...(keepOlder && since ? list.filter(e => time(e.started_at) < time(since)) : []),
-            ...rows,
-          ].sort(byNewestEvent),
+          mergePendingEvents(
+            [...(keepOlder && since ? list.filter(e => time(e.started_at) < time(since)) : []), ...rows],
+            pendingOps(),
+          ).sort(byNewestEvent),
         );
       } catch (e) {
         if (isMissingTable(e as {code?: string})) {
@@ -322,11 +347,16 @@ export default function App({page, inviteCode}: {page: Page; inviteCode?: string
           setEvents([]);
           return;
         }
+        // Offline: keep what is on screen and still show what was logged on this phone.
+        if (isNetworkError(e)) setEvents(list => mergePendingEvents(list, pendingOps()).sort(byNewestEvent));
         throw e;
       }
     },
-    [familyId],
+    [familyId, pendingOps],
   );
+  useEffect(() => {
+    reloadEvents.current = () => void loadEvents(loadedSince.current, true).catch(() => {});
+  }, [loadEvents]);
   // Re-fetch the loaded window (keeps any older months the history page already pulled in).
   const refreshFeedings = useCallback(async () => {
     if (!familyId) return;
@@ -393,7 +423,12 @@ export default function App({page, inviteCode}: {page: Page; inviteCode?: string
     [familyId, showError, eventsUnavailable],
   );
   const refreshVisible = useCallback(async () => {
-    await Promise.all([refreshFeedings(), loadGrowth(), loadMoments(), loadEvents(loadedSince.current, true)]);
+    await Promise.all([
+      refreshFeedings(),
+      loadGrowth(),
+      loadMoments(),
+      loadEvents(loadedSince.current, true),
+    ]);
   }, [refreshFeedings, loadGrowth, loadMoments, loadEvents]);
 
   useEffect(() => {
@@ -424,19 +459,23 @@ export default function App({page, inviteCode}: {page: Page; inviteCode?: string
   const babiesChanged = useCallback(() => void loadBabies().catch(() => {}), [loadBabies]);
   const membersChanged = useCallback(() => void loadMembers().catch(() => {}), [loadMembers]);
   const reconnected = useCallback(() => void refreshVisible().catch(() => {}), [refreshVisible]);
-  useFamilyRealtime(familyId, {
-    upsertFeeding,
-    dropFeeding,
-    upsertGrowth,
-    dropGrowth,
-    upsertMoment,
-    dropMoment,
-    upsertEvent,
-    dropEvent,
-    babiesChanged,
-    membersChanged,
-    reconnected,
-  }, !eventsUnavailable);
+  useFamilyRealtime(
+    familyId,
+    {
+      upsertFeeding,
+      dropFeeding,
+      upsertGrowth,
+      dropGrowth,
+      upsertMoment,
+      dropMoment,
+      upsertEvent,
+      dropEvent,
+      babiesChanged,
+      membersChanged,
+      reconnected,
+    },
+    !eventsUnavailable,
+  );
 
   // Sign any moment photos we don't have a URL for yet (signed URLs last an hour; reloads re-sign).
   useEffect(() => {
@@ -621,7 +660,7 @@ export default function App({page, inviteCode}: {page: Page; inviteCode?: string
       };
       // New feedings get their id here so an offline save can be replayed later without duplicates.
       const id = editing ?? crypto.randomUUID();
-      const op: OutboxOp = {
+      const op: FeedingOp = {
         kind: editing ? 'update' : 'insert',
         id,
         userId: user.id,
@@ -846,9 +885,11 @@ export default function App({page, inviteCode}: {page: Page; inviteCode?: string
       setSuccess(tr('生长记录已删除。', 'Growth record deleted.'));
     });
   }
-  function startEvent(baby: Baby, kind: EventKind) {
+  function startEvent(baby: Baby, kind: EventKind, kinds?: EventKind[]) {
     const nowLocal = datetimeLocal(new Date().toISOString());
     setEventEditing(null);
+    setEventKindsShown(kinds);
+    setDiaperBaby(null);
     setEventForm({
       baby_id: baby.id,
       kind,
@@ -879,6 +920,60 @@ export default function App({page, inviteCode}: {page: Page; inviteCode?: string
     });
     setError('');
   }
+  /**
+   * Saves a care event. Like feedings, it is queued when the phone is offline and uploaded later;
+   * new events get their id here so replaying the upload cannot create a duplicate.
+   */
+  async function writeEvent(kind: 'insert' | 'update', id: string, payload: EventPayload) {
+    if (!user) return;
+    const existing = events.find(e => e.id === id);
+    const merged = {...existing, ...payload};
+    const sleepRunning = tr(
+      '宝宝已经有一段正在进行的睡眠，请先点“醒了”。',
+      'A sleep is already running for this baby. Tap “Woke up” first.',
+    );
+    if (
+      merged.kind === 'sleep' &&
+      !merged.ended_at &&
+      events.some(e => e.id !== id && e.baby_id === merged.baby_id && e.kind === 'sleep' && !e.ended_at)
+    )
+      throw new Error(sleepRunning);
+    const op: EventOp = {
+      table: 'baby_events',
+      kind,
+      id,
+      userId: user.id,
+      payload,
+      queuedAt: new Date().toISOString(),
+    };
+    // Changing an event that is itself still queued: just update the queued copy.
+    let offline = pendingOps().some(o => o.id === id);
+    if (!offline) {
+      const sb = supabase();
+      const res =
+        kind === 'update'
+          ? await sb
+              .from('baby_events')
+              .update(payload)
+              .eq('id', id)
+              .eq('family_id', familyId)
+              .select()
+              .single()
+          : await sb
+              .from('baby_events')
+              .insert({...payload, id, created_by: user.id})
+              .select()
+              .single();
+      if (res.error && /one_open_sleep/.test(res.error.message)) throw new Error(sleepRunning);
+      if (res.error && !isNetworkError(res.error)) throw res.error;
+      if (res.error) offline = true;
+      else upsertEvent(res.data as BabyEvent);
+    }
+    if (offline) {
+      queueOp(op);
+      upsertEvent(existing ? {...existing, ...payload} : pendingEventRow(op));
+    }
+  }
   async function saveEvent() {
     if (!eventForm || !user || !familyId) return;
     await action(async () => {
@@ -886,63 +981,58 @@ export default function App({page, inviteCode}: {page: Page; inviteCode?: string
         eventForm,
         activeBabies.map(b => b.id),
       );
-      const payload = {...fields, baby_id: eventForm.baby_id, family_id: familyId};
-      const sb = supabase();
-      const res = eventEditing
-        ? await sb
-            .from('baby_events')
-            .update(payload)
-            .eq('id', eventEditing)
-            .eq('family_id', familyId)
-            .select()
-            .single()
-        : await sb
-            .from('baby_events')
-            .insert({...payload, created_by: user.id})
-            .select()
-            .single();
-      if (res.error?.code === '23505')
-        throw new Error(
-          tr(
-            '宝宝已经有一段正在进行的睡眠，请先在首页点“醒了”。',
-            'A sleep is already running for this baby. Tap “Woke up” on Today first.',
-          ),
-        );
-      if (res.error && isNetworkError(res.error))
-        throw new Error(tr('保存需要联网，请稍后再试。', 'Saving this needs a connection. Please try again.'));
-      if (res.error) throw res.error;
-      upsertEvent(res.data as BabyEvent);
+      await writeEvent(eventEditing ? 'update' : 'insert', eventEditing ?? crypto.randomUUID(), {
+        ...fields,
+        baby_id: eventForm.baby_id,
+        family_id: familyId,
+      });
       setEventForm(null);
       setEventEditing(null);
     });
   }
+  /** One tap on the diaper choices: saved for right now, editable afterwards from today's list. */
+  async function saveQuickDiaper(baby: Baby, diaper: DiaperType) {
+    if (!user || !familyId) return;
+    await action(async () => {
+      await writeEvent('insert', crypto.randomUUID(), {
+        baby_id: baby.id,
+        family_id: familyId,
+        kind: 'diaper',
+        started_at: new Date().toISOString(),
+        ended_at: null,
+        diaper,
+        temperature_c: null,
+        note: null,
+      });
+      setDiaperBaby(null);
+    });
+  }
   /** Ends a running sleep now. */
   async function wakeUp(item: BabyEvent) {
-    await action(async () => {
-      const {data, error: e} = await supabase()
-        .from('baby_events')
-        .update({ended_at: new Date().toISOString()})
-        .eq('id', item.id)
-        .eq('family_id', familyId)
-        .select()
-        .single();
-      if (e && isNetworkError(e))
-        throw new Error(tr('需要联网，请稍后再试。', 'This needs a connection. Please try again.'));
-      if (e) throw e;
-      upsertEvent(data as BabyEvent);
-    });
+    await action(() =>
+      writeEvent('update', item.id, {family_id: item.family_id, ended_at: new Date().toISOString()}),
+    );
   }
   async function removeEvent() {
     if (!eventEditing) return;
     if (!window.confirm(tr('删除这条记录？删除后无法恢复。', 'Delete this record? This can’t be undone.')))
       return;
     await action(async () => {
-      const {error: e} = await supabase()
-        .from('baby_events')
-        .delete()
-        .eq('id', eventEditing)
-        .eq('family_id', familyId);
-      if (e) throw e;
+      const queued = pendingOps().find(o => o.id === eventEditing);
+      // An event that never reached the server only needs to leave the queue.
+      if (queued?.kind !== 'insert') {
+        const {error: e} = await supabase()
+          .from('baby_events')
+          .delete()
+          .eq('id', eventEditing)
+          .eq('family_id', familyId);
+        if (e && isNetworkError(e))
+          throw new Error(
+            tr('删除需要联网，请稍后再试。', 'Deleting needs a connection. Please try again later.'),
+          );
+        if (e) throw e;
+      }
+      if (queued) dequeue(eventEditing);
       dropEvent(eventEditing);
       setEventForm(null);
       setEventEditing(null);
@@ -1233,6 +1323,7 @@ export default function App({page, inviteCode}: {page: Page; inviteCode?: string
   const sheetOpen = !!(
     form ||
     eventForm ||
+    diaperBaby ||
     avatarDraft ||
     deleteId ||
     momentDraft ||
@@ -1273,6 +1364,10 @@ export default function App({page, inviteCode}: {page: Page; inviteCode?: string
                 onEditFeed={editFeed}
                 events={eventsUnavailable ? null : events}
                 onStartEvent={startEvent}
+                onQuickDiaper={baby => {
+                  setError('');
+                  setDiaperBaby(baby);
+                }}
                 onEditEvent={editEvent}
                 onWakeUp={wakeUp}
                 onAddBaby={() => router.push('/family')}
@@ -1424,12 +1519,23 @@ export default function App({page, inviteCode}: {page: Page; inviteCode?: string
               if (typeof form !== 'function' && !form) setEventEditing(null);
             }}
             editing={eventEditing ? events.find(e => e.id === eventEditing) : undefined}
+            kinds={eventKindsShown}
             babies={babies}
             busy={busy}
             error={error}
             recorderName={recorderName}
             onSave={saveEvent}
             onDelete={removeEvent}
+          />
+        )}
+        {diaperBaby && (
+          <DiaperQuickSheet
+            baby={diaperBaby}
+            busy={busy}
+            error={error}
+            onPick={type => saveQuickDiaper(diaperBaby, type)}
+            onMore={() => startEvent(diaperBaby, 'diaper', ['diaper'])}
+            onClose={() => setDiaperBaby(null)}
           />
         )}
         {settingsOpen && (

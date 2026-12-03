@@ -4,11 +4,21 @@ import type {User} from '@supabase/supabase-js';
 import {supabase} from './supabase';
 import {getError} from './errors';
 import {tr} from './i18n';
-import {enqueue, isNetworkError, opsFor, readOutbox, removeOp, writeOutbox, type OutboxOp} from './outbox';
-import type {Feeding} from './types';
+import {
+  enqueue,
+  isEventOp,
+  isNetworkError,
+  opsFor,
+  readOutbox,
+  removeOp,
+  writeOutbox,
+  type OutboxOp,
+} from './outbox';
+import type {BabyEvent, Feeding} from './types';
 
 /**
- * The offline queue for feedings: what is waiting, how to add or remove an op, and replaying the queue.
+ * The offline queue for feedings and care events: what is waiting, how to add or remove an op, and
+ * replaying the queue.
  * `tick` is the 30-second clock; while something is queued, each tick retries the upload.
  */
 export function useOutbox({
@@ -17,6 +27,8 @@ export function useOutbox({
   loaded,
   tick,
   onSynced,
+  onSyncedEvent,
+  onRejectedEvent,
   onError,
 }: {
   user: User | null;
@@ -25,6 +37,9 @@ export function useOutbox({
   loaded: boolean;
   tick: number;
   onSynced: (row: Feeding) => void;
+  onSyncedEvent: (row: BabyEvent) => void;
+  /** The server refused a queued care event; the caller drops its local copy. */
+  onRejectedEvent: (op: OutboxOp) => void;
   onError: (message: string) => void;
 }) {
   // Anything queued in an earlier session is picked up here; during prerender there is no storage, so [].
@@ -54,15 +69,16 @@ export function useOutbox({
     try {
       const sb = supabase();
       for (const op of ops) {
+        const table = isEventOp(op) ? 'baby_events' : 'feedings';
         const res =
           op.kind === 'insert'
             ? await sb
-                .from('feedings')
+                .from(table)
                 .insert({...op.payload, id: op.id, created_by: op.userId})
                 .select()
                 .single()
             : await sb
-                .from('feedings')
+                .from(table)
                 .update(op.payload)
                 .eq('id', op.id)
                 .eq('family_id', op.payload.family_id)
@@ -71,23 +87,37 @@ export function useOutbox({
         if (res.error) {
           if (isNetworkError(res.error)) break;
           dequeue(op.id);
+          // A second running sleep: someone else in the family started this one first.
+          if (isEventOp(op) && /one_open_sleep/.test(res.error.message)) {
+            onRejectedEvent(op);
+            onError(
+              tr(
+                '家人已经在记录这次睡眠，离线时记的那一条已取消。',
+                'A family member is already timing this sleep, so the one logged offline was dropped.',
+              ),
+            );
+            continue;
+          }
           // 23505: this insert already reached the server on an earlier attempt.
-          if (res.error.code !== '23505')
+          if (res.error.code !== '23505') {
+            if (isEventOp(op)) onRejectedEvent(op);
             onError(
               tr(
                 `有一条离线记录无法同步（${getError(res.error)}），已跳过。`,
                 `An offline record couldn’t be synced (${getError(res.error)}) and was skipped.`,
               ),
             );
+          }
           continue;
         }
         dequeue(op.id);
-        onSynced(res.data as Feeding);
+        if (isEventOp(op)) onSyncedEvent(res.data as BabyEvent);
+        else onSynced(res.data as Feeding);
       }
     } finally {
       flushing.current = false;
     }
-  }, [user, familyId, pendingOps, dequeue, onSynced, onError]);
+  }, [user, familyId, pendingOps, dequeue, onSynced, onSyncedEvent, onRejectedEvent, onError]);
   // Replay the queue once the family has loaded, so synced rows merge into a complete list.
   useEffect(() => {
     if (loaded) flush().catch(() => {});

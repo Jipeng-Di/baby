@@ -77,7 +77,7 @@ export type Moment = {
 };
 /** Everyday care records next to feedings. Sleep and tummy time have an end; an open sleep is ongoing. */
 export type EventKind = 'sleep' | 'diaper' | 'tummy' | 'bath' | 'medicine' | 'temperature';
-export type DiaperType = 'wet' | 'dirty' | 'both';
+export type DiaperType = 'wet' | 'dirty' | 'both' | 'dry';
 export type BabyEvent = {
   id: string;
   baby_id: string;

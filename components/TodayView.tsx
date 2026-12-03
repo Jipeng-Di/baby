@@ -1,14 +1,23 @@
 'use client';
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
-import {ChevronDown, ChevronRight, Moon, Pencil, Plus, Sunrise} from 'lucide-react';
+import {ChevronDown, ChevronRight, Milk, Moon, Pencil, Plus, Sunrise} from 'lucide-react';
 import {EmptyState} from './ui';
 import {tap} from '@/lib/native';
 import {locale} from '@/lib/i18n';
 import BabyAvatar from './BabyAvatar';
-import WeatherCard from './WeatherCard';
+import {useWeather} from './WeatherCard';
+import {moduleOn, useHomePrefs} from '@/lib/home-prefs';
 import {babyAge, localDay, timeLabel} from '@/lib/dates';
 import {babyName, type Baby, type BabyEvent, type EventKind, type Feeding, typeLabels} from '@/lib/types';
-import {durationText, eventDetail, eventLabel, openSleep, summarize} from '@/lib/events';
+import {
+  durationText,
+  eventDetail,
+  eventKinds,
+  eventLabel,
+  openSleep,
+  shortDuration,
+  summarize,
+} from '@/lib/events';
 import {DiaperIcon, EventBadge} from './event-ui';
 import {tr} from '@/lib/i18n';
 import {quickAmountsFor} from '@/lib/quick-amounts';
@@ -30,7 +39,10 @@ type Props = {
   onEditFeed: (item: Feeding) => void;
   /** Care events (sleep, diapers…), or null while the table doesn't exist yet. */
   events: BabyEvent[] | null;
-  onStartEvent: (baby: Baby, kind: EventKind) => void;
+  /** `kinds` limits the sheet's type picker; a single kind hides it. */
+  onStartEvent: (baby: Baby, kind: EventKind, kinds?: EventKind[]) => void;
+  /** Opens the one-tap diaper choices. */
+  onQuickDiaper: (baby: Baby) => void;
   onEditEvent: (item: BabyEvent) => void;
   onWakeUp: (item: BabyEvent) => void;
   onAddBaby: () => void;
@@ -58,6 +70,40 @@ function gapSince(item: Feeding | undefined, now: number): Gap | null {
   return {minutes, hours: Math.floor(minutes / 60), rest: minutes % 60, long: minutes >= LONG_GAP_MINUTES};
 }
 
+/**
+ * Elapsed time for a tile: big numbers with small units ("3h 8m"), so it fits a narrow tile in
+ * either language. "ago" is added while there is room for it (under ten hours).
+ */
+function Elapsed({minutes, ago = false}: {minutes: number; ago?: boolean}) {
+  const m = Math.max(0, Math.floor(minutes));
+  if (m < 1) return <span className="text-[15px] leading-[1.5]">{tr('刚刚', 'Just now')}</span>;
+  const h = Math.floor(m / 60);
+  const parts: [number, string][] =
+    h >= 24
+      ? [
+          [Math.floor(h / 24), tr('天', 'd')],
+          [h % 24, tr('小时', 'h')],
+        ]
+      : h
+        ? [
+            [h, tr('小时', 'h')],
+            [m % 60, tr('分', 'm')],
+          ]
+        : [[m, tr('分钟', 'm')]];
+  const unit = 'text-[10px] font-semibold text-(--muted)';
+  return (
+    <>
+      {parts.map(([n, u], i) => (
+        <span key={u} className={i ? 'ml-0.5' : ''}>
+          {n}
+          <small className={unit}>{u}</small>
+        </span>
+      ))}
+      {ago && h < 10 && <small className={`ml-0.5 font-medium! ${unit}`}>{tr('前', 'ago')}</small>}
+    </>
+  );
+}
+
 export default function TodayView({
   babies,
   feedings,
@@ -68,11 +114,19 @@ export default function TodayView({
   onEditFeed,
   events,
   onStartEvent,
+  onQuickDiaper,
   onEditEvent,
   onWakeUp,
   onAddBaby,
 }: Props) {
   const unit = useUnit();
+  const prefs = useHomePrefs();
+  const weather = useWeather(now, prefs.weather);
+  // Sections this device shows; care sections also need the care-log table to exist.
+  const showDiaper = !!events && moduleOn(prefs.diaper, now);
+  const showSleep = !!events && moduleOn(prefs.sleep, now);
+  // The "more" row offers whatever has no tile of its own.
+  const moreKinds = eventKinds.filter(k => !(k === 'diaper' && showDiaper) && !(k === 'sleep' && showSleep));
   const [expanded, setExpanded] = useState<string[]>([]);
   const [active, setActive] = useState(0);
   const scroller = useRef<HTMLDivElement>(null);
@@ -181,7 +235,8 @@ export default function TodayView({
       const t = new Date(e.started_at).getTime();
       return t >= start.getTime() && t < end.getTime();
     });
-    const asleep = openSleep(care, baby.id);
+    const asleep = showSleep ? openSleep(care, baby.id) : undefined;
+    const lastSleep = care.find(e => e.kind === 'sleep' && e.ended_at);
     const careSummary = summarize(care, start.getTime(), end.getTime(), now);
     const lastDiaper = care.find(e => e.kind === 'diaper');
     // Today's feeds and care records in one list, newest first.
@@ -189,89 +244,222 @@ export default function TodayView({
       ...items.map(f => ({at: f.fed_at, feed: f, event: null})),
       ...careToday.map(e => ({at: e.started_at, feed: null, event: e})),
     ].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
-    const quickAmounts = quickAmountsFor(feedings, baby.id);
+    const quickAmounts = quickAmountsFor(feedings, baby.id, 3);
     const warm = i % 2 === 1;
+    const since = (iso: string) => (now - new Date(iso).getTime()) / 60000;
+    const alert = prefs.gapAlert && !!gap?.long;
+    const tile =
+      'flex min-h-[104px] min-w-0 flex-col justify-center gap-1 rounded-[18px] border px-2 py-2 text-left transition active:scale-[.98]';
+    const tileLabel = 'flex items-center gap-1 text-[11px] font-semibold text-(--muted)';
+    const tileValue =
+      'flex items-baseline whitespace-nowrap text-[18px] leading-tight font-bold tracking-tight';
+    const tileSub = 'truncate text-[11px] leading-tight text-(--muted)';
+    const columns = 1 + Number(showDiaper) + Number(showSleep);
+    // What the one-line summary says; with stats hidden it is only a way into today's list.
+    const summaryParts = prefs.stats
+      ? [
+          total > 0 ? volumeLabel(total) : '',
+          minutes > 0 ? tr(`亲喂 ${minutesLabel(minutes)}`, `nursing ${minutesLabel(minutes)}`) : '',
+          items.length ? tr(`${items.length} 次`, `${items.length} feeds`) : '',
+          showDiaper && careSummary.diapers
+            ? tr(`尿布 ${careSummary.diapers}`, `${careSummary.diapers} diapers`)
+            : '',
+          showSleep && careSummary.sleepMinutes >= 1
+            ? tr(
+                `睡 ${shortDuration(careSummary.sleepMinutes)}`,
+                `slept ${shortDuration(careSummary.sleepMinutes)}`,
+              )
+            : '',
+        ].filter(Boolean)
+      : [];
     return (
       <section
-        className={`ui-card p-4! relative flex flex-1 flex-col overflow-hidden bg-gradient-to-br from-(--surface) ${warm ? 'to-(--warm-pale)' : 'to-(--surface-2)'}`}
+        className={`ui-card p-3.5! relative flex flex-col overflow-hidden bg-gradient-to-br from-(--surface) ${warm ? 'to-(--warm-pale)' : 'to-(--surface-2)'}`}
       >
         <span className={`absolute inset-x-0 top-0 h-1 ${warm ? 'bg-[#e6aa75]' : 'bg-[#5ca789]'}`} />
-        <div
-          className={`flex min-h-[96px] flex-1 flex-col justify-center rounded-[20px] border px-4 py-2.5 ${gap?.long ? 'border-(--alert)/35 bg-(--alert-pale)' : warm ? 'border-(--warm-line) bg-(--warm-pale)' : 'border-(--line-strong) bg-(--brand-pale)'}`}
-        >
-          <p className="text-[11px] font-semibold tracking-[.12em] text-(--muted)">
-            {tr('距上次喂奶', 'Since last feed')}
-          </p>
-          {gap && last ? (
-            <>
-              <p className={`mt-1 flex items-baseline gap-1 ${gap.long ? 'text-(--alert)' : 'text-(--ink)'}`}>
-                {gap.hours > 0 && (
-                  <>
-                    <strong className="text-[34px] leading-none tracking-tight">{gap.hours}</strong>
-                    <span className="mr-1 text-sm font-semibold">{tr('小时', 'h')}</span>
-                  </>
-                )}
-                <strong className="text-[34px] leading-none tracking-tight">
-                  {gap.hours > 0 ? gap.rest : gap.minutes}
-                </strong>
-                <span className="text-sm font-semibold">{tr('分钟', 'min')}</span>
-              </p>
-              <p className="mt-1 text-[13px] text-(--ink-2)">
-                <span className="font-semibold text-(--ink)">{timeLabel(last.fed_at)}</span> ·{' '}
-                {last.amount_ml === null && !last.duration_min
-                  ? tr('奶量待补充', 'amount pending')
-                  : feedingAmount(last)}{' '}
-                · {tr(`${recorderName(last.created_by)}记录`, `by ${recorderName(last.created_by)}`)}
-              </p>
-            </>
-          ) : (
-            <p className="mt-1 text-[15px] font-semibold text-(--muted)">
-              {tr('还没有喝奶记录', 'No feedings yet')}
-            </p>
-          )}
-        </div>
-        <div className="mt-2 grid grid-cols-2 gap-2">
-          <div className="rounded-2xl border border-(--line) bg-(--surface)/70 px-3 py-1.5">
-            <p className="text-[11px] font-medium text-(--muted)">{tr('今日总奶量', 'Today’s total')}</p>
-            <p>
-              <strong className="text-lg tracking-tight text-(--ink)">{volumeNumber(total)}</strong>{' '}
-              <span className="text-[13px] text-(--muted)">{unit}</span>
-              {minutes > 0 && (
-                <span className="block text-[11px] text-(--muted)">
-                  {tr('另有亲喂', 'plus nursing')} {minutesLabel(minutes)}
+        {/* "Last time" for each thing the family tracks; tapping a tile logs that thing. */}
+        <div className="grid gap-2" style={{gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`}}>
+          <button
+            type="button"
+            className={`${tile} ${alert ? 'border-(--alert)/35 bg-(--alert-pale)' : warm ? 'border-(--warm-line) bg-(--warm-pale)' : 'border-(--line-strong) bg-(--brand-pale)'}`}
+            aria-label={
+              gap && last
+                ? tr(
+                    `喂奶：${agoText(now - new Date(last.fed_at).getTime())}，${feedingAmount(last)}。点按记录喂奶`,
+                    `Feed: ${agoText(now - new Date(last.fed_at).getTime())}, ${feedingAmount(last)}. Tap to log a feed`,
+                  )
+                : tr('喂奶：还没有记录。点按记录喂奶', 'Feed: nothing yet. Tap to log a feed')
+            }
+            onClick={() => onStartFeed(baby, 0)}
+          >
+            <span className={tileLabel}>
+              <Milk size={13} className="shrink-0 text-(--brand)" />
+              {tr('喂奶', 'Feed')}
+            </span>
+            {gap && last ? (
+              <>
+                <span className={`${tileValue} ${alert ? 'text-(--alert)' : 'text-(--ink)'}`}>
+                  <Elapsed minutes={gap.minutes} ago />
                 </span>
+                <span className={tileSub}>
+                  {last.amount_ml === null && !last.duration_min
+                    ? tr('奶量待补充', 'amount pending')
+                    : feedingAmount(last)}{' '}
+                  · {recorderName(last.created_by)}
+                </span>
+              </>
+            ) : (
+              <>
+                <span className={`${tileValue} text-(--faint)`}>—</span>
+                <span className={`${tileSub} font-semibold text-(--brand)!`}>{tr('记一次', 'Log one')}</span>
+              </>
+            )}
+          </button>
+          {showDiaper && (
+            <button
+              type="button"
+              className={`${tile} border-(--line) bg-(--surface)/70`}
+              aria-label={
+                lastDiaper
+                  ? tr(
+                      `尿布：${agoText(now - new Date(lastDiaper.started_at).getTime())}，${eventDetail(lastDiaper, now)}。点按记录尿布`,
+                      `Diaper: ${agoText(now - new Date(lastDiaper.started_at).getTime())}, ${eventDetail(lastDiaper, now)}. Tap to log a diaper`,
+                    )
+                  : tr('尿布：还没有记录。点按记录尿布', 'Diaper: nothing yet. Tap to log a diaper')
+              }
+              onClick={() => onQuickDiaper(baby)}
+            >
+              <span className={tileLabel}>
+                <DiaperIcon size={13} className="shrink-0 text-(--warm)" />
+                {tr('尿布', 'Diaper')}
+              </span>
+              {lastDiaper ? (
+                <>
+                  <span className={`${tileValue} text-(--ink)`}>
+                    <Elapsed minutes={since(lastDiaper.started_at)} ago />
+                  </span>
+                  <span className={tileSub}>
+                    {eventDetail(lastDiaper, now)} · {recorderName(lastDiaper.created_by)}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className={`${tileValue} text-(--faint)`}>—</span>
+                  <span className={`${tileSub} font-semibold text-(--brand)!`}>
+                    {tr('记一次', 'Log one')}
+                  </span>
+                </>
               )}
-            </p>
-          </div>
-          <div className="rounded-2xl border border-(--line) bg-(--surface)/70 px-3 py-1.5">
-            <p className="text-[11px] font-medium text-(--muted)">{tr('今日次数', 'Feeds today')}</p>
-            <p>
-              <strong className="text-lg tracking-tight text-(--ink)">{items.length}</strong>{' '}
-              <span className="text-[13px] text-(--muted)">{tr('次', 'feeds')}</span>
-            </p>
-          </div>
+            </button>
+          )}
+          {showSleep &&
+            (asleep ? (
+              <button
+                type="button"
+                className={`${tile} border-(--plum)/30 bg-(--plum-pale)`}
+                aria-label={tr(
+                  `睡眠：已睡 ${durationText(since(asleep.started_at))}。点按记录醒了`,
+                  `Sleep: asleep for ${durationText(since(asleep.started_at))}. Tap when the baby wakes`,
+                )}
+                onClick={() => {
+                  void tap();
+                  onWakeUp(asleep);
+                }}
+              >
+                <span className={`${tileLabel} text-(--plum)!`}>
+                  <Moon size={13} className="shrink-0" />
+                  {tr('睡着了', 'Asleep')}
+                </span>
+                <span className={`${tileValue} text-(--plum)`}>
+                  <Elapsed minutes={since(asleep.started_at)} />
+                </span>
+                <span className="flex min-h-6 items-center justify-center gap-1 self-start whitespace-nowrap rounded-full bg-(--plum) px-2 text-[11px] font-semibold text-white">
+                  <Sunrise size={12} className="shrink-0" />
+                  {tr('醒了', 'Wake')}
+                </span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className={`${tile} border-(--line) bg-(--surface)/70`}
+                aria-label={
+                  lastSleep?.ended_at
+                    ? tr(
+                        `睡眠：已醒 ${durationText(since(lastSleep.ended_at))}。点按记录睡觉`,
+                        `Sleep: awake for ${durationText(since(lastSleep.ended_at))}. Tap to log sleep`,
+                      )
+                    : tr('睡眠：还没有记录。点按记录睡觉', 'Sleep: nothing yet. Tap to log sleep')
+                }
+                onClick={() => onStartEvent(baby, 'sleep', ['sleep'])}
+              >
+                <span className={tileLabel}>
+                  <Moon size={13} className="shrink-0 text-(--plum)" />
+                  {lastSleep?.ended_at ? tr('醒着', 'Awake') : tr('睡眠', 'Sleep')}
+                </span>
+                <span className={`${tileValue} ${lastSleep?.ended_at ? 'text-(--ink)' : 'text-(--faint)'}`}>
+                  {lastSleep?.ended_at ? <Elapsed minutes={since(lastSleep.ended_at)} /> : '—'}
+                </span>
+                <span className={`${tileSub} font-semibold text-(--plum)!`}>
+                  {tr('开始睡', 'Start sleep')}
+                </span>
+              </button>
+            ))}
         </div>
+        <div
+          className="mt-2 grid grid-cols-4 gap-2"
+          role="group"
+          aria-label={tr(`快捷记录喂奶 · ${unit}`, `Quick feed · ${unit}`)}
+        >
+          {quickAmounts.map(amount => (
+            <button
+              key={amount}
+              className="min-h-11 rounded-2xl border border-(--line-strong) bg-(--surface)/75 px-1 text-sm font-semibold text-(--brand) shadow-[0_3px_10px_rgba(32,84,63,.05)] transition active:scale-[.97] active:bg-(--brand-pale)"
+              aria-label={tr(`记录 ${volumeLabel(amount)}`, `Log ${volumeLabel(amount)}`)}
+              onClick={() => {
+                void tap();
+                onStartFeed(baby, amount);
+              }}
+            >
+              +{volumeNumber(amount)}
+            </button>
+          ))}
+          <button
+            type="button"
+            className="flex min-h-11 items-center justify-center gap-1 rounded-2xl bg-(--brand-solid) px-1 text-sm font-semibold text-white transition active:scale-[.97]"
+            aria-label={tr('输入奶量或亲喂时长', 'Enter amount or nursing time')}
+            onClick={() => onStartFeed(baby, 0)}
+          >
+            <Pencil size={14} className="shrink-0" />
+            {tr('其他', 'Other')}
+          </button>
+        </div>
+        <p className="mt-1 px-1 text-[10px] text-(--soft)">
+          {tr(`点数字快捷记录喂奶，单位 ${unit}`, `Tap a number to log a feed in ${unit}`)}
+        </p>
         {todayRows.length > 0 && (
-          <div className="mt-0.5">
+          <div className="mt-1.5 border-t border-(--line) pt-1">
             <button
               type="button"
               aria-expanded={isExpanded}
               aria-controls={`today-feedings-${baby.id}`}
-              className="flex min-h-9 w-full items-center justify-between rounded-xl px-1 text-[13px] font-semibold text-(--brand) transition active:bg-(--surface)/70"
+              className="flex min-h-9 w-full items-center justify-between gap-2 rounded-xl px-1 py-1.5 text-left text-[13px] leading-snug transition active:bg-(--surface)/70"
               onClick={() =>
                 setExpanded(list =>
                   list.includes(baby.id) ? list.filter(id => id !== baby.id) : [...list, baby.id],
                 )
               }
             >
-              <span>
-                {isExpanded
-                  ? tr('收起今日记录', 'Hide today’s records')
-                  : tr(`展开今日记录 · ${todayRows.length} 条`, `Show today’s records · ${todayRows.length}`)}
+              <span className="min-w-0">
+                <span className="font-semibold text-(--brand)">{tr('今日', 'Today')}</span>
+                <span className="text-(--ink-2)">
+                  {summaryParts.length
+                    ? ` · ${summaryParts.join(' · ')}`
+                    : tr(` · ${todayRows.length} 条记录`, ` · ${todayRows.length} records`)}
+                </span>
               </span>
               <ChevronDown
                 size={16}
-                className={isExpanded ? 'rotate-180 transition-transform' : 'transition-transform'}
+                className={`shrink-0 text-(--brand) transition-transform ${isExpanded ? 'rotate-180' : ''}`}
               />
             </button>
             <div
@@ -303,11 +491,11 @@ export default function TodayView({
                   >
                     <span className="w-12 font-semibold text-(--ink)">{timeLabel(event.started_at)}</span>
                     <EventBadge kind={event.kind} size={24} />
-                    <span className="min-w-0 flex-1 truncate text-(--muted)">
+                    <span className="min-w-12 flex-1 truncate text-(--muted)">
                       {eventLabel[event.kind]()}
                       {event.kind === 'medicine' && event.note ? ` · ${event.note}` : ''}
                     </span>
-                    <strong className="shrink-0 text-(--ink)">{eventDetail(event, now)}</strong>
+                    <strong className="min-w-0 truncate text-(--ink)">{eventDetail(event, now)}</strong>
                     <ChevronRight size={16} className="text-(--faint)" />
                   </button>
                 ) : null,
@@ -315,121 +503,21 @@ export default function TodayView({
             </div>
           </div>
         )}
-        <p className="mt-2 mb-1.5 px-1 text-[11px] font-medium text-(--muted)">
-          {tr(`快捷记录 · ${unit}`, `Quick log · ${unit}`)}
-        </p>
-        <div className="grid grid-cols-3 gap-2">
-          {quickAmounts.map(amount => (
-            <button
-              key={amount}
-              className="min-h-11 rounded-2xl border border-(--line-strong) bg-(--surface)/75 px-1 text-sm font-semibold text-(--brand) shadow-[0_3px_10px_rgba(32,84,63,.05)] transition active:scale-[.97] active:bg-(--brand-pale)"
-              aria-label={tr(`记录 ${volumeLabel(amount)}`, `Log ${volumeLabel(amount)}`)}
-              onClick={() => {
-                void tap();
-                onStartFeed(baby, amount);
-              }}
-            >
-              +{volumeNumber(amount)}
-            </button>
-          ))}
-        </div>
-        <button
-          type="button"
-          className="ui-primary mt-2 min-h-11! text-[15px]! whitespace-nowrap"
-          onClick={() => onStartFeed(baby, 0)}
-        >
-          <Pencil size={16} className="shrink-0" />
-          {tr('输入奶量 / 亲喂时长', 'Enter amount or time')}
-        </button>
-        {events && (
-          <div className="mt-3 border-t border-(--line) pt-2.5">
-            <p className="mb-1.5 flex items-center justify-between gap-3 px-1 text-[11px] font-medium text-(--muted)">
-              <span className="shrink-0">{tr('日常记录', 'Care log')}</span>
-              <span className="flex min-w-0 items-center gap-2.5">
-                {asleep ? (
-                  <span className="truncate text-(--plum)">
-                    {tr(
-                      `${timeLabel(asleep.started_at)} 入睡`,
-                      `Asleep since ${timeLabel(asleep.started_at)}`,
-                    )}
-                  </span>
-                ) : (
-                  <>
-                    {careSummary.sleepMinutes >= 1 && (
-                      <span className="flex min-w-0 items-center gap-1" title={tr('今日睡眠', 'Sleep today')}>
-                        <Moon size={11} className="shrink-0 text-(--plum)" />
-                        <span className="truncate">{durationText(careSummary.sleepMinutes)}</span>
-                      </span>
-                    )}
-                    {lastDiaper && (
-                      <span
-                        className="flex min-w-0 items-center gap-1"
-                        title={tr('上次换尿布', 'Last diaper')}
-                      >
-                        <DiaperIcon size={11} className="shrink-0 text-(--warm)" />
-                        <span className="truncate">
-                          {agoText(now - new Date(lastDiaper.started_at).getTime())}
-                        </span>
-                      </span>
-                    )}
-                  </>
-                )}
+        {events && prefs.other && (
+          <button
+            type="button"
+            className="mt-1.5 flex min-h-10 w-full items-center justify-center gap-1.5 rounded-2xl border border-dashed border-(--line-strong) px-3 text-[13px] font-semibold text-(--brand) transition active:bg-(--surface)/70"
+            onClick={() => onStartEvent(baby, moreKinds[0], moreKinds)}
+          >
+            <Plus size={15} className="shrink-0" />
+            <span className="truncate">
+              {tr('其他记录', 'More')}
+              <span className="font-medium text-(--muted)">
+                {' '}
+                · {moreKinds.map(k => eventLabel[k]()).join(' · ')}
               </span>
-            </p>
-            <div className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_auto] gap-2">
-              {asleep ? (
-                <button
-                  type="button"
-                  className="flex min-h-11 items-center justify-center gap-1.5 rounded-2xl bg-(--plum) px-2 text-sm font-semibold text-white transition active:scale-[.97]"
-                  aria-label={tr(
-                    `醒了，已睡 ${durationText((now - new Date(asleep.started_at).getTime()) / 60000)}`,
-                    `Woke up, asleep for ${durationText((now - new Date(asleep.started_at).getTime()) / 60000)}`,
-                  )}
-                  onClick={() => {
-                    void tap();
-                    onWakeUp(asleep);
-                  }}
-                >
-                  <Sunrise size={16} className="shrink-0" />
-                  <span className="flex min-w-0 flex-col items-start leading-tight">
-                    <span className="truncate">{tr('醒了', 'Woke up')}</span>
-                    <span className="truncate text-[11px] font-medium opacity-85">
-                      {durationText((now - new Date(asleep.started_at).getTime()) / 60000)}
-                    </span>
-                  </span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="flex min-h-11 items-center justify-center gap-1.5 rounded-2xl border border-(--plum)/30 bg-(--plum-pale) px-2 text-sm font-semibold text-(--plum) transition active:scale-[.97]"
-                  onClick={() => onStartEvent(baby, 'sleep')}
-                >
-                  <Moon size={16} className="shrink-0" />
-                  {tr('睡觉', 'Sleep')}
-                </button>
-              )}
-              <button
-                type="button"
-                className="flex min-h-11 items-center justify-center gap-1.5 rounded-2xl border border-(--warm-line) bg-(--warm-pale) px-2 text-sm font-semibold text-(--warm-ink) transition active:scale-[.97]"
-                onClick={() => onStartEvent(baby, 'diaper')}
-              >
-                <DiaperIcon size={16} className="shrink-0" />
-                {tr('尿布', 'Diaper')}
-              </button>
-              <button
-                type="button"
-                className="flex min-h-11 items-center justify-center gap-1 rounded-2xl border border-(--line-strong) bg-(--surface)/75 px-3 text-sm font-semibold text-(--brand) transition active:scale-[.97]"
-                aria-label={tr(
-                  '更多记录：趴趴、洗澡、用药、体温',
-                  'More: tummy time, bath, medicine, temperature',
-                )}
-                onClick={() => onStartEvent(baby, 'tummy')}
-              >
-                <Plus size={16} />
-                {tr('更多', 'More')}
-              </button>
-            </div>
-          </div>
+            </span>
+          </button>
         )}
       </section>
     );
@@ -442,13 +530,16 @@ export default function TodayView({
         minHeight: 'calc(100dvh - max(24px, env(safe-area-inset-top)) - 88px - env(safe-area-inset-bottom))',
       }}
     >
-      <header className="px-1">
-        <p className="page-kicker">
-          {new Date(now).toLocaleDateString(locale(), {month: 'long', day: 'numeric', weekday: 'long'})}
-        </p>
-        <h1 className="page-title">{greeting(now)}</h1>
+      <header className="flex items-end justify-between gap-3 px-1">
+        <div className="min-w-0">
+          <p className="page-kicker truncate">
+            {new Date(now).toLocaleDateString(locale(), {month: 'long', day: 'numeric', weekday: 'long'})}
+          </p>
+          <h1 className="page-title truncate">{greeting(now)}</h1>
+        </div>
+        {weather.chip}
       </header>
-      <WeatherCard now={now} />
+      {weather.panel}
       {babies.length === 0 ? (
         <EmptyState
           kind="baby"
