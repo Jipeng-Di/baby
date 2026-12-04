@@ -7,8 +7,8 @@ Re-create them with `scripts/seed-demo-account.mjs`.
 
 | Field | Value |
 |---|---|
-| Name | Feedbook: Baby Feeding Log |
-| Subtitle (en) | Shared feeding & growth log |
+| Name | Feedbook: Baby Feeding Tracker |
+| Subtitle (en) | Breastfeeding, Bottle & Growth |
 | Subtitle (zh-Hans) | 全家共享的喂奶与成长记录 |
 | Bundle ID | com.jipengdi.feedbook |
 | SKU | feedbook-ios-1 |
@@ -29,34 +29,36 @@ If "Feedbook" is taken as an App Store name, use "Feedbook – Baby Feed Tracker
 
 Promotional text (170 chars max):
 
-> Log a feed in one tap, see when your baby last ate, and keep everyone who cares for them on the same page, even offline.
+> Feeds, diapers and sleep in one tap. See how long it has been since the last one, and keep everyone who cares for your baby in sync, even offline.
 
 Description:
 
-> Feedbook is a calm, simple log for the busiest months of your life. Tap once to record a bottle, see at a glance how long it has been since the last feed, and share everything with your partner, grandparents or nanny in real time.
+> Feedbook is a calm, simple baby log for the busiest months of your life. Record a bottle, a diaper or a nap in one tap, see at a glance how long it has been since the last one, and share everything with your partner, grandparents or nanny in real time.
 >
-> LOG IN A SECOND
-> • One-tap quick log with amounts that adapt to your baby
-> • Formula, breast milk or mixed, in ml or oz
-> • Nursing sessions in minutes
-> • Diapers in one tap, sleep with a start and wake-up, plus tummy time, baths, medicine and temperature
-> • Hide the sections you don't use to keep the home screen simple
+> ONE TAP, ONE SCREEN
+> • Today shows three cards: feed, diaper and sleep, each with the time since the last one
+> • One-tap amounts that adapt to your baby, in ml or oz
+> • Formula, breast milk or mixed, and nursing sessions in minutes
+> • Start a sleep and tap Woke up when it ends
+> • Tummy time, baths, medicine and temperature in the same place
+> • Hide the sections you don't use
 > • Works offline and syncs when you're back online
 >
-> SHARE WITH YOUR FAMILY
+> SHARED WITH YOUR FAMILY
 > • Invite family with a 10-character code
 > • Every record shows who logged it
-> • Changes appear on everyone's phone instantly
-> • Twins and siblings each get their own card
+> • Changes appear on everyone's phone right away
+> • Twins and siblings each get their own cards
 >
 > SEE THE BIGGER PICTURE
-> • Calendar of daily totals with every feed, nap and diaper
-> • 7- and 30-day trends: ml per day, feeds per day, ml per feed
+> • A calendar by week, month or day with each day's milk, diapers and sleep
+> • A 24-hour view of the day's rhythm
+> • 7- and 30-day trends for feeding, sleep and diapers
 > • WHO growth charts for weight, length and head circumference, with percentiles
 > • Corrected age for babies born early
 >
 > REMEMBER THE MOMENTS
-> • A growth timeline with milestones to look out for, vaccine and checkup schedules (US and China)
+> • A growth timeline with milestones to look out for, plus vaccine and checkup schedules (US and China)
 > • Save firsts, checkups and vaccines with notes
 >
 > YOUR DATA, YOUR CHOICE
@@ -68,24 +70,25 @@ Description:
 
 Keywords (100 chars max):
 
-> baby,feeding,tracker,newborn,bottle,formula,breastfeeding,growth chart,percentile,log,twins,nursing
+> newborn,infant,diaper,sleep,nap,formula,nursing,milk,log,percentile,twins,vaccine,milestone,preemie
 
 ## Description (简体中文)
 
 推广文本：
 
-> 一键记录喂奶，随时看到距上次喂奶多久，全家实时同步，离线也能用。
+> 喂奶、尿布、睡眠一键记录，随时看到距上次过了多久，全家实时同步，离线也能用。
 
 描述：
 
-> Feedbook 是为忙碌的新手家庭准备的简洁喂养记录。轻点一下就能记下一顿奶，一眼看到距离上次喂奶过了多久，并和伴侣、老人或育儿嫂实时共享。
+> Feedbook 是为忙碌的新手家庭准备的简洁宝宝记录。喂奶、换尿布、睡觉，点一下就记好，一眼看到距离上次过了多久，并和伴侣、老人或育儿嫂实时共享。
 >
-> 一秒记录
-> • 一键快捷记录，常用奶量自动适配
-> • 配方奶、母乳、混合喂养，支持 ml 和 oz
-> • 亲喂按分钟记录
-> • 尿布一键记录，睡眠记录入睡和醒来，还可记趴趴时间、洗澡、用药和体温
-> • 不需要的板块可以隐藏，首页更简洁
+> 一屏看清，一键记录
+> • 首页三张卡片：喂奶、尿布、睡眠，各自显示距上次的时间
+> • 常用奶量一键记录，自动适配宝宝，支持 ml 和 oz
+> • 配方奶、母乳、混合喂养，亲喂按分钟记录
+> • 睡眠点一下开始，醒来点“醒了”
+> • 趴趴时间、洗澡、用药和体温也能记
+> • 不需要的板块可以隐藏
 > • 离线可用，联网后自动同步
 >
 > 全家共享
@@ -95,8 +98,9 @@ Keywords (100 chars max):
 > • 双胞胎、多宝各有独立卡片
 >
 > 看清趋势
-> • 日历查看每天总量，以及每一顿奶、每次睡眠和尿布
-> • 7 天、30 天趋势：日奶量、日次数、每顿奶量
+> • 日历按周、月、日查看每天的奶量、尿布和睡眠
+> • 24 小时作息视图
+> • 7 天、30 天的喂奶、睡眠和尿布趋势
 > • 世卫组织生长曲线（体重、身长、头围）与百分位
 > • 早产宝宝自动使用矫正月龄
 >
@@ -113,33 +117,38 @@ Keywords (100 chars max):
 
 关键词：
 
-> 喂奶,喂养记录,宝宝,新生儿,母乳,配方奶,奶量,生长曲线,百分位,育儿,双胞胎,亲喂,成长记录
+> 喂奶,喂养记录,宝宝,新生儿,尿布,睡眠,作息,母乳,配方奶,奶量,生长曲线,百分位,育儿,双胞胎,亲喂,成长记录,疫苗
 
 ## What's New (1.0.1)
 
 English:
 
-> • Diapers, sleep and more: log a diaper in one tap, start a sleep and tap Wake when it ends, and keep tummy time, baths, medicine and temperature in the same place
-> • A simpler Today page: each baby's card shows the time since the last feed, diaper and sleep
+> • Diapers, sleep and more: log a diaper in one tap, start a sleep and tap Woke up when it ends, and keep tummy time, baths, medicine and temperature in the same place
+> • A new Today page: three cards for feed, diaper and sleep, each with the time since the last one and one-tap buttons. Tap a card to see today's records
 > • Choose what Today shows: hide the sections you don't use in Settings
-> • Records: every feed, nap and diaper on the calendar, with a 24-hour view of the day
+> • Records by week, month or day, with each day's milk, diapers and sleep and a 24-hour view
+> • Trends for sleep and diapers as well as feeding
 > • US units for growth: pounds and ounces, inches and °F
 > • Care records also save offline and sync when you're back online
+> • A cleaner, more consistent look throughout
 
 简体中文：
 
 > • 新增尿布、睡眠等记录：尿布一键记录，睡眠点一下开始、醒来点“醒了”，趴趴时间、洗澡、用药和体温也能记
-> • 更简洁的首页：每个宝宝的卡片显示距上次喂奶、换尿布和睡眠的时间
+> • 全新首页：喂奶、尿布、睡眠三张卡片，各自显示距上次的时间和一键记录按钮，点卡片可看今天的记录
 > • 首页显示可自定义：在设置里隐藏不需要的板块
-> • 记录页：日历上能看到每一顿奶、每次睡眠和尿布，并有 24 小时作息视图
+> • 记录页可按周、月、日查看，显示每天的奶量、尿布和睡眠，并有 24 小时作息视图
+> • 趋势新增睡眠和尿布
 > • 生长数据支持美制单位：磅和盎司、英寸、华氏度
 > • 日常记录离线也能保存，联网后自动同步
+> • 整体界面更简洁统一
 
 ## Screenshots
 
-Files: `screens/appstore/` (git-ignored). iPhone 6.9" (1320 × 2868), six per language, in this order: Today, Growth chart, History calendar,
-Trends, Growth timeline, Family. The 6.9" set is scaled down automatically for smaller iPhones. No
-iPad screenshots are needed because the app is iPhone only.
+Files: `screens/appstore/` (git-ignored), made by `scripts/store-shots.mjs`. iPhone 6.9" (1320 × 2868),
+six per language, each a framed screen under a headline, in this order: Today, Records, Trends,
+Growth chart, Growth timeline, Family. The 6.9" set is scaled down automatically for smaller
+iPhones. No iPad screenshots are needed because the app is iPhone only.
 
 ## App Privacy ("nutrition label")
 
@@ -179,10 +188,10 @@ Notes for the reviewer:
 > Feedbook is a shared baby feeding and growth log. The demo account belongs to a sample family with a four-month-old (Mia), two parents ("Sam" is you, "Alex" is the partner) and two weeks of data.
 >
 > Things to try:
-> 1. Today: tap one of the "+" amounts and Save. The Feed tile resets to "Just now".
-> 2. Today: tap the Diaper tile and pick Wet, Dirty, Wet + dirty or Dry; it saves in one tap. Tap the Sleep tile to start a sleep, then "Wake" to end it. "More" logs tummy time, a bath, medicine or a temperature.
-> 3. Records: the calendar shows daily totals and every record. Trends shows 7- and 30-day statistics.
-> 4. Growth → Growth chart: WHO percentile chart. Pinch to zoom or use the + / − buttons.
+> 1. Today: the Feed card has "+" amounts; tap one and Save. The card resets to "Just now".
+> 2. Today: on the Diaper card tap Wet, Dirty, Both or Dry; it saves in one tap. On the Sleep card tap "Start sleep", then "Woke up" to end it. The "Log" button at the bottom also logs tummy time, a bath, medicine or a temperature. Tap a card's header to see today's records of that kind.
+> 3. Records → History: a calendar by week, month or day with each day's totals and every record. Records → Trends: 7- and 30-day statistics for feeding, sleep and diapers.
+> 4. Growth → Chart: WHO percentile chart. Pinch to zoom or use the + / − buttons.
 > 5. Growth → Timeline: milestones, vaccines and checkups, plus saved moments.
 > 6. Family → Settings: language (English / 简体中文), units, what the Today page shows, CSV export, and Delete account (please don't delete the demo account).
 >
