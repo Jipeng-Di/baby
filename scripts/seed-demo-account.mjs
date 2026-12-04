@@ -1,5 +1,5 @@
 // Creates (or re-creates) the App Review demo family: two parents and a four-month-old with two weeks of
-// feeds, growth records and a few moments, so every screen has something to show.
+// feeds, care records (diapers, sleep, baths), growth records and a few moments, so every screen has something to show.
 //
 // Usage:
 //   DEMO_EMAIL=... DEMO_PASSWORD=... PARTNER_EMAIL=... node --env-file=.env.local scripts/seed-demo-account.mjs
@@ -107,6 +107,45 @@ if (now - last > 90 * 60000)
 check('parent feeds', await parent.sb.from('feedings').insert(feeds.parent));
 check('partner feeds', await partner.sb.from('feedings').insert(feeds.partner));
 
+// Two weeks of care records on a steady daily rhythm: diapers, a night's sleep in two stretches, four
+// naps and a bath every other evening. Anything in the last hour is left out, so the baby is awake now.
+const care = {parent: [], partner: []};
+const midnight = new Date(now).setHours(0, 0, 0, 0);
+const at = (daysAgo, hours) => new Date(midnight - daysAgo * day + hours * 3600000).toISOString();
+const addCare = (row, until = row.started_at) => {
+  if (Date.parse(until) > now - 60 * 60000) return;
+  const by = rand() < 0.6 ? 'parent' : 'partner';
+  care[by].push({...base, created_by: by === 'parent' ? parent.id : partner.id, ...row});
+};
+for (let d = 0; d < 14; d++) {
+  for (const [h, diaper] of [
+    [1.2, 'wet'],
+    [5, 'both'],
+    [8, 'wet'],
+    [11, 'dirty'],
+    [14, 'wet'],
+    [17, 'wet'],
+    [20.5, 'both'],
+  ])
+    addCare({kind: 'diaper', started_at: at(d, h + rand() * 0.5), diaper});
+  for (const [from, to] of [
+    [-2.8, 0.8],
+    [1.6, 4.3],
+    [5.2, 7.2],
+    [8.8, 10.2],
+    [11.8, 13.2],
+    [15, 16.2],
+  ]) {
+    const shift = rand() * 0.4;
+    const ended_at = at(d, to + shift);
+    addCare({kind: 'sleep', started_at: at(d, from + shift), ended_at}, ended_at);
+  }
+  if (d % 2 === 1) addCare({kind: 'bath', started_at: at(d, 18.5)});
+  if (d % 3 === 0) addCare({kind: 'tummy', started_at: at(d, 10.5), ended_at: at(d, 10.7)}, at(d, 10.7));
+}
+check('parent care', await parent.sb.from('baby_events').insert(care.parent));
+check('partner care', await partner.sb.from('baby_events').insert(care.partner));
+
 const growth = [
   [124, 3.3, 50.2, 34.4, 'Birth'],
   [110, 3.9, 53.0, 36.1, null],
@@ -143,5 +182,5 @@ const moments = [
 check('moments', await parent.sb.from('baby_moments').insert(moments));
 
 console.log(
-  `Seeded "The Rivera family": ${feeds.parent.length + feeds.partner.length} feeds, ${growth.length} growth records, ${moments.length} moments.`,
+  `Seeded "The Rivera family": ${feeds.parent.length + feeds.partner.length} feeds, ${care.parent.length + care.partner.length} care records, ${growth.length} growth records, ${moments.length} moments.`,
 );
